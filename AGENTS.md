@@ -182,6 +182,42 @@ The 0.5.0 release completed the testing milestone:
 - **Config**: pydantic models with `SettingsConfigDict(env_prefix=...)`. `field_validator` for fallback env vars.
 - **Dataclasses**: use `@dataclass` for simple data containers, `BaseModel` (pydantic) for validated config.
 
+## Review and Delegation Policy
+
+### Risk-based review
+
+Assess risk from changed behavior, exposed interfaces, and affected trust boundaries:
+
+- **Low**: documentation, formatting, or isolated refactors with no behavior change. Check scope and consistency in one pass.
+- **Moderate**: ordinary behavior changes or bounded internal logic. Review the diff, relevant callers, and applicable tests in one focused pass.
+- **High**: authorization, credentials, externally reachable interfaces, privileged actions, persistence/idempotency, concurrency/cancellation, safety controls, or security/privacy boundaries. Trace relevant attack and failure paths and apply the security and CI gates below.
+
+Risk tiers guide focus, not a quota on review depth. Raise the tier when uncertain; do not omit essential checks or stop with an unresolved high-risk defect to save time.
+
+### Review loops and escalation
+
+One focused review plus at most one targeted automatic re-review after fixes is the ordinary default. Additional required verification or a specific unresolved serious finding can justify further targeted checking within existing authorization. Escalate remaining blockers or any need for new authority; never treat a review budget as grounds to pass an unmet gate or recommend approval with an unresolved high-risk defect.
+
+### Bounded subagent delegation
+
+Delegation is optional: use it when it improves efficiency, quality, or independent verification. The primary project coding agent may autonomously assign well-scoped tasks within existing authorization to up to two concurrently active subagents without per-delegation user approval. This cap limits concurrency only; sequential delegations are allowed as needed. Recursive delegation requires explicit authorization.
+
+Define clear task boundaries and expected deliverables. Parallelize independent workstreams; use isolated worktrees or nonoverlapping file ownership for concurrent writes. The primary agent owns integration and verification.
+
+Match model and effort to complexity and reliability: use economical models for straightforward work and stronger models for architecture, complex coding, or consequential reviews. Honor explicit user choices and existing model-routing rules.
+
+Keep delegated work within existing scope and permissions, preserving isolation, privacy, security, and applicable approval gates. Approval is required for scope or privilege expansion, unusually expensive work beyond the task budget, and actions that already require approval; assigning a bounded subagent within existing authorization does not itself require approval. Honor explicit task-specific prohibitions on delegation, network access, tools, and checkout scope. Role-specific delegation prohibitions, including those for Steve Player, remain in force for those roles and do not impose a blanket approval requirement on the project coding agent.
+
+### Mandatory gates and stop criteria
+
+Required project CI, tests, and security reviews remain mandatory; review efficiency does not waive them. Run applicable focused checks while iterating, then required CI before declaring the change ready. For security-sensitive changes, include relevant security tests or reproductions and verify rejected operations have no prohibited side effect. Report skipped, unavailable, or timed-out checks as unverified; never call them passing. Do not run live or destructive checks without required authorization and a safe environment.
+
+Stop when the scoped work and required verification are complete, findings are fixed or explicitly recorded, and no unresolved high-risk defect remains. If evidence is incomplete, state that limit and the next action needed rather than implying acceptance. Do not expand into unrelated files or review scope without a finding-based reason.
+
+### Handoff
+
+Briefly record consequential delegated work, reviewed scope and risk tier, findings ordered by severity with file/line references or a clean verdict, fixes and targeted re-review, checks run and actual results, checks not run and why, and open blockers or escalation needed. Distinguish static review, independently run checks, and live/host acceptance. Preserve unrelated dirty work. Do not publish, commit, or change shared reviewer configuration unless explicitly requested.
+
 ## Key File Map
 
 | File | Purpose |
