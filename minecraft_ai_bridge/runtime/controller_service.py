@@ -524,8 +524,32 @@ class ControllerService:
         it runs off the event loop. ``asyncio.to_thread`` copies the context,
         so the requesting session is still the one bound in ``_current``. A
         storage error still fails closed through ActionService.
+
+        A request keeps the lease it was submitted with, and Authz accepts only
+        the current one. If the session was renewed since, the request is
+        evaluated once more under the renewed lease. Authz returns that lease
+        only for the same session, credential and generation while it is still
+        valid, so a fenced, released, expired or revoked session stays refused.
         """
         decision = await asyncio.to_thread(self._authz_policy, request)
+        session = self._current.get()
+        if not decision.allowed and session is not None:
+            renewed = await asyncio.to_thread(
+                self._authz.resume_session,
+                session.steve_id,
+                session.session_id,
+                session.credential_id,
+            )
+            if (
+                renewed is not None
+                and renewed != session
+                and renewed.generation == session.generation
+            ):
+                context = self._current.set(renewed)
+                try:
+                    decision = await asyncio.to_thread(self._authz_policy, request)
+                finally:
+                    self._current.reset(context)
         if decision.allowed and self._tasks is not None:
             refusal = self._tasks.guard(request)
             if refusal is not None:

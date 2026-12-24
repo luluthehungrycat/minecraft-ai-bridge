@@ -223,11 +223,8 @@ async def test_a_late_renewal_does_not_undo_a_newer_lease(setup, monkeypatch):
     monkeypatch.setattr(setup.auth, "renew_session", slow_first_renew)
     late = asyncio.create_task(service.renew_session(setup.controller, session.session_id))
     await asyncio.to_thread(started.wait, 5)
-    # A request with the old lease is refused and prunes the cache...
-    stale = await service.submit_action(
-        setup.controller, _request(session, ActionType.CHAT, {"message": "old"}, "r-old")
-    )
-    assert stale.status is ActionStatus.REJECTED
+    # The entry with the old lease is pruned...
+    await service._forget_if_invalid(service._sessions[session.session_id])
     assert service._sessions == {}
     # ...then another renewal resumes the session and extends it again.
     await asyncio.sleep(0.01)

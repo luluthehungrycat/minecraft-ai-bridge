@@ -109,6 +109,10 @@ section. This is enforced by the AGENTS.md "CHANGELOG.md" rule.
 
 ### Fixed
 
+- Renewing a controller session no longer refuses that session's own in-flight
+  actions. A renewal between submission and dispatch returned `POLICY_REJECTED`
+  and paused a running durable task. Fenced, released, expired and revoked
+  sessions are still refused.
 - MCPQ walking and A* now share state-aware body clearance and proven slab
   support: fences, walls, panes, glass, doors/trapdoors/gates (including open
   states, conservatively), head-height slabs and unknown geometry cannot be

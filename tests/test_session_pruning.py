@@ -293,8 +293,8 @@ async def test_a_late_renewal_does_not_restore_a_dropped_session(setup, monkeypa
 async def test_pruning_during_a_renewal_does_not_lose_the_renewed_session(
     setup, monkeypatch, clock
 ):
-    # Round-2 review of #35: a request with the old lease prunes the entry
-    # after the renewal committed but before it returned.
+    # Round-2 review of #35: the entry with the old lease is pruned after the
+    # renewal committed but before it returned.
     auth, world, _, token, _ = setup
     service = _service(auth, world)
     opened = await service.open_session(token)
@@ -313,8 +313,10 @@ async def test_pruning_during_a_renewal_does_not_lose_the_renewed_session(
     pending = asyncio.create_task(service.renew_session(token, opened.session_id))
     try:
         assert await asyncio.to_thread(committed.wait, 5)
+        # The session's own request is not refused (tests/test_renew_inflight.py).
         racing = await service.submit_action(token, _chat(opened, "during"))
-        assert racing.reason_code == "POLICY_REJECTED"  # it used the old lease
+        assert racing.status is ActionStatus.SUCCEEDED, racing
+        await service._forget_if_invalid(service._sessions[opened.session_id])
         assert service._sessions == {}
         resume.set()
         await pending
