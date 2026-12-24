@@ -35,6 +35,7 @@ HALF = 12
 FLOOR_Y = 100
 WALL_YS = (101, 102, 103)
 CLEAR_TOP = 108
+READ_CONCURRENCY = 8
 START = (0.5, 101.0, 0.5)
 FIXTURES = {
     (3, 101, 0): "oak_log",
@@ -111,16 +112,21 @@ def expected_block(x: int, y: int, z: int) -> str | None:
 
 async def verify(world: World, player: str, difficulty: str | None) -> list[str]:
     """Return every mismatch between the world and the arena; empty means PASS."""
-    problems = []
-    for x in range(-HALF, HALF + 1):
-        for z in range(-HALF, HALF + 1):
-            for y in (FLOOR_Y, *WALL_YS):
-                want = expected_block(x, y, z)
-                if want is None:
-                    continue
-                got = (await world.get_block(x, y, z)).removeprefix("minecraft:")
-                if got != want:
-                    problems.append(f"block ({x}, {y}, {z}) is {got}, expected {want}")
+    limit = asyncio.Semaphore(READ_CONCURRENCY)
+
+    async def check(x: int, y: int, z: int, want: str) -> str | None:
+        async with limit:
+            got = (await world.get_block(x, y, z)).removeprefix("minecraft:")
+        return None if got == want else f"block ({x}, {y}, {z}) is {got}, expected {want}"
+
+    checks = [
+        check(x, y, z, want)
+        for x in range(-HALF, HALF + 1)
+        for z in range(-HALF, HALF + 1)
+        for y in (FLOOR_Y, *WALL_YS)
+        if (want := expected_block(x, y, z)) is not None
+    ]
+    problems = [problem for problem in await asyncio.gather(*checks) if problem is not None]
     position = await world.get_player_pos()
     if position is None or not all(
         math.isclose(a, b, abs_tol=0.01) for a, b in zip(position, START, strict=True)

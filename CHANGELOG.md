@@ -38,6 +38,10 @@ section. This is enforced by the AGENTS.md "CHANGELOG.md" rule.
 - The smoke runner checks the world is peaceful before each trial a hostile mob
   would disrupt (`wall`, `navigation`, `gather_craft`, `task_lifecycle`) and
   stops the batch otherwise; `policy` and `containment` run at any difficulty.
+- `scripts/live-demo.py` runs a repeatable live demo in the disposable smoke
+  arena: an LLM-controlled Steve builds a hut through the MCP bridge, then the
+  safety reflex fights a zombie with no LLM involved. Verdicts come from block
+  reads and the event journal. See `docs/testing/live-demo.md`.
 - Controllers can send a `stop` action that ends the actions running at that
   moment without waiting for them. Multi-step moves (`walk_to`,
   `move_forward`, `move_back`, `sprint`) stop at their next step and return
