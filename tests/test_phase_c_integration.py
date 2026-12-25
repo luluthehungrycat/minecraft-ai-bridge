@@ -26,13 +26,15 @@ Skips when no MCPQ server is reachable; CI excludes it with
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 import pytest
@@ -202,6 +204,12 @@ async def test_phase_c_gate(stack, world, tmp_path):  # noqa: F811 - pytest fixt
                 if after is None or after < before:
                     break  # the reflex hit (or killed) the zombie
                 await asyncio.sleep(0.5)
+        # The hit shows in the world before the reflex returns and journals its
+        # event; stopping the server before that would lose the event.
+        journal = tmp_path / "events.sqlite3"
+        async with asyncio.timeout(20):
+            while not _journaled(journal, "safety.intervened"):
+                await asyncio.sleep(0.25)
 
     # 3. A restarted server still has the reflex's events.
     async with _server(stack, port) as url, _client(url, token) as client:
@@ -247,6 +255,12 @@ async def test_phase_c_gate(stack, world, tmp_path):  # noqa: F811 - pytest fixt
             "a replayed request mutated the world again"
         )
         await _call(client, "minecraft_close_session", {"session_id": fresh["session_id"]})
+
+
+def _journaled(path: Path, event_type: str) -> bool:
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT payload FROM events").fetchall()
+    return any(json.loads(payload)["type"] == event_type for (payload,) in rows)
 
 
 async def _block(mc: McpqClient, x: int, y: int, z: int) -> str:
