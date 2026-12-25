@@ -7,7 +7,7 @@ minecraft-ai-bridge-mcp for the Steve, and the steve-player Hermes profile.
   setup   summon the Steve if needed, then reset and verify the arena
   build   Steve (an LLM through the MCP bridge) builds a hut
   defend  a zombie attacks while no LLM is involved; the bridge's own safety
-          reflex has to deal with it (Steve is given Resistance II, see HANDICAP)
+          reflex has to deal with it (Steve has no armour or effects)
 
 Verdicts come from block reads and the event journal, not the agent's report.
 Movement is teleport-simulated and placing uses no items, so this shows
@@ -42,11 +42,6 @@ ROOF = {(x, 103, z) for x in range(-2, 3) for z in range(4, 9)}
 HUT = {**dict.fromkeys(WALLS, "cobblestone"), **dict.fromkeys(ROOF, "oak_planks")}
 INTERIOR = {(x, y, z) for x in range(-1, 2) for y in (101, 102) for z in range(5, 8)}
 TAG = "mab_demo"
-# The attack reflex answers with one 8-damage hit per observed health drop, about
-# 1.6 s later, while the zombie hits about once a second. A 20 HP zombie takes
-# three, and Steve died just before the third in four of four unaided runs. Iron
-# armour did not reduce the damage on this bot, so the scene uses this handicap.
-HANDICAP = "minecraft:resistance 60 1"  # 40% less damage; reported in the result
 GOAL = (
     "Live demo {prefix}; use that prefix for every request ID. Your private arena has a "
     "stone floor at y=100, bedrock walls at x/z +/-12, and you start at (0.5,101,0.5). "
@@ -127,12 +122,8 @@ async def setup(world: Any, args: argparse.Namespace) -> dict[str, Any]:
             await asyncio.sleep(1)
             if await world.get_player_pos() is not None:
                 break
-    # Healing effects never tick on the summoned bot, so a hurt Steve starts over:
-    # the bot plugin respawns him at full health.
-    health = await world.run_command_blocking(f"data get entity {args.player} Health")
-    if not health.rstrip().endswith(" 20.0f"):
-        await world.run_command_blocking(f"kill {args.player}")
-        await asyncio.sleep(2)
+    await world.run_command_blocking(f"effect give {args.player} minecraft:instant_health 1 3")
+    await world.run_command_blocking(f"effect give {args.player} minecraft:saturation 1 20")
     # Items dropped by an earlier death would otherwise be picked up again.
     await world.run_command_blocking(
         "execute positioned 0 101 0 run kill @e[type=minecraft:item,distance=..30]"
@@ -200,7 +191,6 @@ async def defend(world: Any, args: argparse.Namespace) -> dict[str, Any]:
         health = await world.run_command_blocking(f"data get entity {args.player} Health")
         if not health.rstrip().endswith(" 20.0f"):
             return {"problems": [f"Steve is not at full health: {health!r}"]}
-        await world.run_command_blocking(f"effect give {args.player} {HANDICAP}")
         await world.run_command_blocking("difficulty easy")
         # North of Steve is clear of the fixtures and the hut. The helmet keeps it
         # from burning, so only Steve can end the fight.
@@ -216,15 +206,16 @@ async def defend(world: Any, args: argparse.Namespace) -> dict[str, Any]:
             await asyncio.sleep(0.5)
             response = await world.run_command_blocking(f"execute if entity {selector}")
             alive = "Test passed" in response
+        health_after = await world.run_command_blocking(f"data get entity {args.player} Health")
+        health_after = health_after.rsplit(" ", 1)[-1]
         await asyncio.sleep(2)  # let the journal writer catch up
     finally:
         # Peaceful removes every hostile mob, including ours.
         await world.run_command_blocking("difficulty peaceful")
-        await world.run_command_blocking(f"effect clear {args.player} minecraft:resistance")
     events = journal_events(args.event_journal, cursor, args.player)
     return {
         "seconds": round(time.monotonic() - started, 1),
-        "handicap": HANDICAP,
+        "health_after": health_after,
         "events": [{"type": e["type"], "payload": e["payload"]} for e in events],
         "problems": grade_defence(events, alive),
     }

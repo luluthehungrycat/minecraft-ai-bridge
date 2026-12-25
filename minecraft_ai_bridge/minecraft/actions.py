@@ -1433,9 +1433,9 @@ async def _craft_item(mc: McpqCommandAdapter, params: dict) -> ActionResult:
 async def _drop_item(mc: McpqCommandAdapter, params: dict) -> ActionResult:
     """Drop items from inventory as entities in the world.
 
-    Uses /replaceitem to clear the slot and /summon to create the item
-    entity at the player's position.  This is a best-effort simulation;
-    a proper drop system should use MCPQ's direct player-inventory API.
+    Uses /clear and /summon, and throws the item the way a player does:
+    from chest height, in the facing direction, with a pickup delay.  An item
+    left at the player's feet would be picked up again.
     """
     try:
         item = _sanitize_resource_id(params.get("item_type", "stone"), "item_type")
@@ -1447,10 +1447,14 @@ async def _drop_item(mc: McpqCommandAdapter, params: dict) -> ActionResult:
         pos = await mc.get_player_pos()
         if pos:
             # Find the item in inventory and remove it, then spawn as entity
+            facing = await _cmd(mc, "data get entity @p Rotation[0]")
+            match = re.search(r"(-?\d+(?:\.\d+)?)f?\s*$", str(facing))
+            yaw = math.radians(float(match.group(1)) if match else 0.0)
             await _cmd(mc, f"clear @p {item} {amount}")
             spawn_cmd = (
-                f"summon item {pos[0]:.1f} {pos[1]:.1f} {pos[2]:.1f} "
-                f'{{Item:{{id:"minecraft:{item}",Count:{amount}b}}}}'
+                f"summon item {pos[0]:.1f} {pos[1] + 1.3:.1f} {pos[2]:.1f} "
+                f'{{Item:{{id:"minecraft:{item}",count:{amount}}},PickupDelay:40,'
+                f"Motion:[{-0.3 * math.sin(yaw):.3f},0.1,{0.3 * math.cos(yaw):.3f}]}}"
             )
             await _cmd(mc, spawn_cmd)
             return ActionResult(

@@ -103,7 +103,7 @@ examples and the conventions block at the top.
 
 ### Paper / MCPQ
 - **Paper pin**: Paper 26.2 build 123 with MCPQ v2.2. Docker pins the Java 25 server image by digest; update the Paper version/build and image digest together.
-- **Bot plugin**: Custom `mc-bot-plugin-1.0.0.jar` provides the bot entity. Built in `bot-plugin/` with Gradle + paperweight-userdev (Java 25). Provides `/botsummon <name>` command that creates a ServerPlayer entity MCPQ can detect. It respawns summoned bots one tick after death (the fake connection never requests a respawn), and `/botsummon` creates no duplicate when the player is already online (it respawns a dead bot instead). Each summoned bot is moved to the first safe spot found in square rings around the world spawn, up to 8 blocks out on each axis (`placeNewPlayer` skips the login spawn search and loads no saved player data, which left bots at `(0, 0, 0)`).
+- **Bot plugin**: Custom `mc-bot-plugin-1.0.0.jar` provides the bot entity. Built in `bot-plugin/` with Gradle + paperweight-userdev (Java 25). Provides `/botsummon <name>` command that creates a ServerPlayer entity MCPQ can detect. It respawns summoned bots one tick after death (the fake connection never requests a respawn), and `/botsummon` creates no duplicate when the player is already online (it respawns a dead bot instead). Each summoned bot is moved to the first safe spot found in square rings around the world spawn, up to 8 blocks out on each axis (`placeNewPlayer` skips the login spawn search and loads no saved player data, which left bots at `(0, 0, 0)`). A repeating task runs each bot's `doTick()` and puts it back where it was, as `ServerGamePacketListenerImpl.tickPlayer` does for real clients; without it effects, armour, hunger and pickup do nothing. Do not tick the fake connection itself: its keep-alive would time the bot out.
 - **Damage attribution on Paper 26.x**: the attacker is NBT `last_hurt_by_mob` (UUID int array) plus `ticks_since_last_hurt_by_mob`; the legacy `LastHurtByEntity` no longer exists. `scan_entities` was fixed to find mobs on Paper 26.x by anchoring each selector at the bot (`execute at <bot> if entity ...`, result `Test passed. Count: N`), so the attack reflex can pick a target.
 - **Plugin version pinning**: MCPQ jar is downloaded from GitHub releases. The bot plugin and Paperweight dev bundle are pinned; update them deliberately together.
 - **Known Paper 26.x issues**:
@@ -116,7 +116,7 @@ examples and the conventions block at the top.
 - **config.yaml volume mount**: Mounted read-only at `/app/config.yaml`. Changes require `docker compose restart bridge`.
 
 ### Code Quality
-- **Tests**: 1167 tests collected in total — 1152 deterministic unit tests plus 15 integration tests (12 agent-loop, 2 MCP end-to-end, 1 Phase C gate). The 66 MCP adapter unit tests and both MCP end-to-end tests need the `mcp` extra (included in `[dev]`) and skip without it. Unit tests use `MockMcpqClient` for deterministic MCPQ simulation. Integration tests use a real MCPQ server + real LLM (OpenRouter `openai/gpt-oss-20b`, or Requesty `runware/gpt-oss-120b` when only `REQUESTY_API_KEY` is set; override with `INTEGRATION_LLM_MODEL`) for end-to-end validation. The stack uses pinned Paper 26.2 build 123. Run with `pytest tests/`.
+- **Tests**: 1185 tests collected in total — 1170 deterministic unit tests plus 15 integration tests (12 agent-loop, 2 MCP end-to-end, 1 Phase C gate). The 66 MCP adapter unit tests and both MCP end-to-end tests need the `mcp` extra (included in `[dev]`) and skip without it. Unit tests use `MockMcpqClient` for deterministic MCPQ simulation. Integration tests use a real MCPQ server + real LLM (OpenRouter `openai/gpt-oss-20b`, or Requesty `runware/gpt-oss-120b` when only `REQUESTY_API_KEY` is set; override with `INTEGRATION_LLM_MODEL`) for end-to-end validation. The stack uses pinned Paper 26.2 build 123. Run with `pytest tests/`.
 - **Mypy**: runs in CI on every push and PR (`mypy minecraft_ai_bridge/ --ignore-missing-imports`) and must pass.
 - **gRPC stubs are synchronous**: MCPQ generated stubs block; dispatched via `asyncio.to_thread`. Not ideal but works.
 - **RCON client is unmaintained**: Since the MCPQ migration, `rcon.py` isn't tested. Consider removing or marking deprecated.
@@ -142,7 +142,7 @@ Some LLMs (especially smaller/local ones) can't reliably output structured JSON 
 
 ### P0: None (Testing Complete)
 The 0.5.0 release completed the testing milestone:
-- **Unit tests** (1152): MockMcpqClient covers all 36 actions, observer parsing, memory, goal fallback plans, config, chat commands, pathfinding, the runtime action gate, the safety supervisor, the event journal, webhook delivery, and the local authorization service; profile-template and smoke-runner tests validate the optional Minecraft-only Hermes configuration and timeout sequencing
+- **Unit tests** (1170): MockMcpqClient covers all 36 actions, observer parsing, memory, goal fallback plans, config, chat commands, pathfinding, the runtime action gate, the safety supervisor, the event journal, webhook delivery, and the local authorization service; profile-template and smoke-runner tests validate the optional Minecraft-only Hermes configuration and timeout sequencing
 - **Integration tests** (12): Full think-act-observe loop with real MCPQ server + real LLM inference (OpenRouter `openai/gpt-oss-20b`). Covers teleport, exploration, disconnect handling, fallback decomposition, failure counting, memory recording, chat command stop, and inventory creation.
 - **Goal-verification assertions**: Integration tests verify agent behavior via:
   - `action_taken(orch, *names) → bool` — checks if the agent performed a specific action (parses `MemoryEntry.raw`)
@@ -219,10 +219,11 @@ The 0.5.0 release completed the testing milestone:
 | `docker-compose.yml` | Paper server + bridge services |
 | `docs/*.md` | Full documentation set |
 | `tests/conftest.py` | MockMcpqClient, MockLLMClient, test fixtures |
-| `tests/test_*.py` | Unit + integration tests (1167 total: 1152 unit + 15 integration) |
+| `tests/test_*.py` | Unit + integration tests (1185 total: 1170 unit + 15 integration) |
 | `profiles/steve-player/` | Secret-free v0.1.0 Minecraft-only Hermes template, SOUL and CLI-based installer |
 | `scripts/smoke-hermes-player.py` | Bounded real-profile trial runner; writes evidence outside the repository; refuses mob-sensitive trials unless the world is peaceful |
 | `scripts/reset-smoke-arena.py` | Operator-only reset and independent readback of the disposable smoke arena; changes difficulty only with `--difficulty` |
+| `scripts/live-demo.py` | Operator-only live demo (hut build, zombie defence) graded from block reads and the event journal; see `docs/testing/live-demo.md` |
 | `docs/testing/hermes-steve-player-smoke.md` | Live smoke evidence, failures/fixes and MCPQ-vs-survival limitations |
 | `AGENTS.md` | This file |
 
@@ -259,7 +260,7 @@ Helpers in `tests/test_integration.py`:
 ### Test Organization
 | Directory | Tests | Description |
 |-----------|-------|-------------|
-| `tests/test_actions.py` | 155 | All 36 action handlers with MockMcpqClient |
+| `tests/test_actions.py` | 156 | All 36 action handlers with MockMcpqClient |
 | `tests/test_self_preservation.py` | 61 | Self-preservation reflex heuristics and dispatch |
 | `tests/test_observer.py` | 44 | NBT parsing, inventory parsing, observation formatting, live hunger envelope |
 | `tests/test_memory.py` | 25 | Short/long-term memory, dedup, persistence |
@@ -281,6 +282,8 @@ Helpers in `tests/test_integration.py`:
 | `tests/test_controller_service.py` | 35 | Phase B controller API gate: exclusive sessions, observers, privileged/internal actions, failed walking and replay |
 | `tests/test_reach_limits.py` | 37 | Reach limits for external controllers' targeted edits and moves; finite limits; walk_to stays a walk |
 | `tests/test_reach_bypass.py` | 15 | No reach bypass via handler coercion: malformed targets refused, edits measured to the truncated block |
+| `tests/test_renew_inflight.py` | 14 | Actions in flight across a session renewal are re-checked under the new lease of the same generation; revoked, released, expired and fenced sessions stay refused |
+| `tests/test_live_demo.py` | 3 | Live demo grading: hut readback, defence verdicts, journal reading |
 | `tests/test_session_resume.py` | 10 | A restarted ControllerService resumes a still-leased session only for its holder; released, fenced and expired sessions are not revived; generation still enforced; request-ID replay within the resumed session; a late resume or renewal never undoes a newer lease |
 | `tests/test_session_pruning.py` | 15 | ControllerService drops fenced, expired, and replaced sessions; bounded across open/expire cycles; late open/renew responses never evict a newer session, pruning during a renewal never loses it, and a close that loses to a renewal keeps it (#36) |
 | `tests/test_controller_events.py` | 13 | ControllerService event polling: `events:read` bound to the Steve, per-credential cursors, other Steves' events skipped, expiry/reset, `controller.changed` events |

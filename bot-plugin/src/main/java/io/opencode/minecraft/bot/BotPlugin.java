@@ -18,6 +18,7 @@ import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -49,6 +50,7 @@ public class BotPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 1L, 1L);
         getLogger().info("MCPQ-Bot plugin enabled");
         getLogger().info("Server version: " + Bukkit.getMinecraftVersion());
         getLogger().info("Server Bukkit version: " + Bukkit.getVersion());
@@ -111,6 +113,39 @@ public class BotPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         bots.remove(event.getPlayer().getUniqueId());
+    }
+
+    /**
+     * Runs the player tick that a real client's connection would drive. The server
+     * never ticks the fake connection, and without this, status effects (healing
+     * included), armour, hunger, fire, drowning and item pickup do nothing.
+     */
+    private void tickBots() {
+        for (UUID id : bots) {
+            if (Bukkit.getPlayer(id) instanceof CraftPlayer bot) {
+                tickBot(bot.getHandle());
+            }
+        }
+    }
+
+    /**
+     * Mirrors ServerGamePacketListenerImpl.tickPlayer: the tick also simulates
+     * gravity and knockback, but a player only moves when its client says so, so
+     * the server puts it back. The connection's own tick() is not usable, because
+     * its keep-alive would time out a client that never answers.
+     */
+    private static void tickBot(ServerPlayer player) {
+        ServerLevel level = player.level();
+        double x = player.getX();
+        double y = player.getY();
+        double z = player.getZ();
+        player.xo = x;
+        player.yo = y;
+        player.zo = z;
+        player.doTick();
+        if (player.level() == level) {  // a portal may have moved it
+            player.absSnapTo(x, y, z, player.getYRot(), player.getXRot());
+        }
     }
 
     private void respawnBot(@NotNull Player player) {

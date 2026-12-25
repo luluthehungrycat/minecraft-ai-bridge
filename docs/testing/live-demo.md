@@ -15,23 +15,24 @@ This is the MCPQ backend. Walking is teleport-simulated, placing blocks uses no
 items, and attacks are `/damage` commands. It shows LLM control, durable tasks
 and an independent reflex. It does not show survival play.
 
-The mob scene has a handicap: Steve gets Resistance II. Without it he died in
-all four runs (one bare, three with iron armour). Two limits cause that:
+Steve fights the mob scene without armour or effects and loses about half his
+health. The attack reflex answers one observed health drop with one 8-damage hit,
+about 1.6 s later, so a 20 HP zombie takes three.
 
-- The reflex answers one observed health drop with one 8-damage hit, about 1.6 s
-  later. A 20 HP zombie needs three, and it hits about once a second.
-- On the summoned bot, equipped iron armour left the armour attribute at 0, and
-  an instant-health effect stayed at duration 1 without healing. A regeneration
-  effect did not heal either. The plugin does not tick the fake player as a
-  client connection would, which is the likely cause but has not been tested.
-  Controller and reflex `heal` use the same effects, so expect no healing there.
+**Armour makes the scene fail.** With a full set of iron armour each hit costs
+about 1.1 health, below the reflex's 1.5 trigger (`sudden_health_drop`), so Steve
+never hits back.
+
+The bot plugin must include the player tick (rebuild it with
+`scripts/download-plugins.sh`). With an older build healing and armour do nothing,
+and Steve died in all four unaided fights.
 
 ## Results so far (2026-12-25)
 
 Two full runs in a row passed all three scenes (build 79 s and 105 s, mob scene
-about 11 s). The mob scene passed all six runs started at full health with the
-handicap. The LLM was the profile's Haiku fallback, because the primary model's
-quota was used up. Earlier failures, all kept as evidence outside the repository:
+about 11 s), with Steve on Resistance II. After the bot plugin began ticking him,
+the mob scene passed all six runs without it (12-15 s). The LLM was the profile's
+Haiku fallback, because the primary model's quota was used up. Earlier failures, all kept as evidence outside the repository:
 
 - The agent had no Minecraft tools, because the Hermes gateway had parked its
   connection while the bridge was down. The script now reloads it first.

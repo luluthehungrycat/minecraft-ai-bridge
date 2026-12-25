@@ -113,6 +113,14 @@ section. This is enforced by the AGENTS.md "CHANGELOG.md" rule.
 
 ### Fixed
 
+- The bot plugin now runs the per-tick player update a real client connection
+  would drive. Healing, regeneration and other status effects, armour, hunger,
+  natural regeneration, fire, drowning and item pickup now work on the summoned
+  bot; before, `heal` reported success but restored nothing. The bot still moves
+  only when told to. Rebuild the plugin with `scripts/download-plugins.sh`.
+- `drop_item` drops the whole amount and throws it ahead with a pickup delay.
+  Minecraft 26.x ignored the old `Count` tag, so only one item appeared and the
+  rest were lost.
 - Renewing a controller session no longer refuses that session's own in-flight
   actions. A renewal between submission and dispatch returned `POLICY_REJECTED`
   and paused a running durable task. Fenced, released, expired and revoked
