@@ -6,6 +6,7 @@
 - **Proposed path:** `docs/rfcs/RFC-0003-emergent-multi-agent-social-experiments.md`
 - **Related:** RFC-0001 (harness-agnostic runtime/control plane), RFC-0002 (semantic world versioning), ROADMAP.md (multi-agent support)
 - **Scope:** Isolated, observable, reproducible multi-Steve agent experiments and a subsequent opt-in human-agent interaction study
+- **Companion draft:** [Optional modular cognition and survival experiments](RFC-0003-modular-cognition-design.md), addressing issue #61.
 
 ## 1. Summary
 Develop an **opt-in experimental harness**, on top of future multiple-Steve orchestration, for studying whether independently controlled Minecraft agents develop persistent cooperative, competitive, or institutional behaviors without being explicitly told to form a society. Each Steve has one independently configured controller/agent with distinct identity, memory, and optional personality/SOUL profile. A shared Minecraft server provides the persistent environment. Public in-game chat is the baseline communication medium; optional private messages and isolated external channels are experimental variables, not prerequisites.
