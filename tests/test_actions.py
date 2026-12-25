@@ -1197,3 +1197,26 @@ async def test_valid_block_and_item_operations_still_run(mock_mc):
     assert await mock_mc.get_block(1, 64, 1) == "oak_log"
     assert dropped.success
     assert any("summon item" in command for command in mock_mc.commands_ran)
+
+
+@pytest.mark.asyncio
+async def test_drop_item_throws_the_whole_stack_ahead(mock_mc, monkeypatch):
+    """26.x ignores the legacy ``Count`` tag, and an item at the feet is picked up again."""
+    mock_mc.set_position(0, 64, 0)
+    run = mock_mc.run_as_player
+
+    async def facing_west(command):
+        response = await run(command)
+        return "Steve has the following entity data: 90.0f" if "Rotation" in command else response
+
+    monkeypatch.setattr(mock_mc, "run_as_player", facing_west)
+
+    result = await execute_action(
+        mock_mc, ActionType.DROP_ITEM, {"item_type": "apple", "amount": 3}
+    )
+
+    assert result.success
+    summon = next(c for c in mock_mc.commands_ran if "summon item" in c)
+    assert "count:3}" in summon
+    assert "PickupDelay:40" in summon
+    assert "Motion:[-0.300,0.1,0.000]" in summon
