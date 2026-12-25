@@ -38,6 +38,24 @@ class MCPQConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="mc_api_")
 
 
+class MineflayerConfig(BaseSettings):
+    """Game client settings for ``minecraft-ai-bridge-mcp --backend mineflayer``.
+
+    ``username`` must differ from the MCPQ bot's: with the same offline-mode
+    name both are the same player, and the server kicks the first one.
+    """
+
+    host: str = "localhost"
+    port: int = 25565
+    username: str = "Steve"
+    # Newest Minecraft version the pinned Mineflayer release speaks. A newer
+    # server needs ViaVersion and ViaBackwards.
+    version: str = "26.1"
+    sidecar_dir: str = "mineflayer-sidecar"
+
+    model_config = SettingsConfigDict(env_prefix="mineflayer_")
+
+
 class LLMConfig(BaseSettings):
     provider: Literal["openai", "anthropic", "ollama", "openrouter", "opencode_server"] = "openai"
     model: str = "gpt-4o"
@@ -224,6 +242,7 @@ class GoalConfig(BaseSettings):
 class AppConfig(BaseSettings):
     minecraft: MinecraftConfig = Field(default_factory=MinecraftConfig)
     mc_api: MCPQConfig = Field(default_factory=MCPQConfig)
+    mineflayer: MineflayerConfig = Field(default_factory=MineflayerConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     authz: AuthzConfig = Field(default_factory=AuthzConfig)
@@ -261,6 +280,7 @@ class AppConfig(BaseSettings):
         for section_name in (
             "minecraft",
             "mc_api",
+            "mineflayer",
             "llm",
             "bridge",
             "authz",

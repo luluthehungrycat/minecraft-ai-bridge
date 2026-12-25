@@ -145,6 +145,7 @@ minecraft-ai-bridge-mcp --transport http --port 8765
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--config` | `config.yaml` | Reads `mc_api.*`, `authz.database_path`, and `authz.steve_id` |
+| `--backend` | `mcpq` | `mcpq` or `mineflayer`; see [Mineflayer backend](#mineflayer-backend) |
 | `--transport` | `stdio` | `stdio` or `http` |
 | `--host` / `--port` | `127.0.0.1` / `8765` | HTTP bind address |
 | `--allow-remote` | off | Required to bind HTTP to a non-loopback address; terminate TLS in front of it |
@@ -161,6 +162,39 @@ minecraft-ai-bridge-mcp --transport http --port 8765
 |----------|----------|
 | `MAB_CONTROLLER_TOKEN` | stdio only: the controller credential for this process |
 | `AUTHZ_WORLD_ADMIN_TOKEN` | Operator's `admin:world` token; needed for movement, block, item, and combat actions together with the credential's `steve:world:*` delegation |
+
+### Mineflayer backend
+
+**Experimental.** By default Steve is a server-side bot moved by commands. With
+`--backend mineflayer` Steve is a real game client: walking is physical, digging
+takes time and drops items, and placing uses an item from the inventory. It has
+no operator rights and MCPQ is not used.
+
+```bash
+npm ci --ignore-scripts --prefix mineflayer-sidecar   # Node.js 22+, about 550 MB
+WITH_VIA=1 ./scripts/download-plugins.sh              # server newer than 26.1
+minecraft-ai-bridge-mcp --backend mineflayer --transport http
+```
+
+Settings are in the `mineflayer` section of `config.yaml` or in `MINEFLAYER_HOST`,
+`MINEFLAYER_PORT`, `MINEFLAYER_USERNAME`, `MINEFLAYER_VERSION` and
+`MINEFLAYER_SIDECAR_DIR`.
+
+- **Server:** offline mode only; keep it on loopback. The client speaks Minecraft
+  26.1, so a 26.2 server needs ViaVersion and ViaBackwards.
+- **Name:** use a different username from the MCPQ bot. With the same name the
+  server sees one player and kicks the first.
+- **Actions:** `walk_to`, `break_block`, `place_block`, `attack`, `eat`, `heal`
+  (eats a golden apple), `stop`, chat and all observations. The rest, such as
+  `teleport`, `craft_item` and `equip_item`, are refused with
+  `ACTION_NOT_SUPPORTED`. Permissions and reach limits are the same as on MCPQ.
+- **`walk_to`** goes around and over obstacles but never digs, places or opens a
+  door. `data.corrections` counts how often the server moved the bot back.
+- **Failures** carry a code in `data.failure`, for example `NOT_REACHABLE`,
+  `NOT_VISIBLE`, `NO_ITEM`, `NO_BLOCK` or `REFUSED`.
+- **Lost client:** the running action ends as `OUTCOME_UNKNOWN` and is not
+  repeated. The bridge rejoins by itself; until then actions are refused.
+- **Durable tasks** can use `break_block` and `place_block`, but not walking.
 
 Tools: `minecraft_get_capabilities`, `minecraft_get_state`,
 `minecraft_open_session`, `minecraft_renew_session`, `minecraft_close_session`,

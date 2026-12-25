@@ -1,0 +1,14 @@
+{
+  "name": "minecraft-ai-bridge-mineflayer-sidecar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mineflayer game client driven by minecraft-ai-bridge over stdio",
+  "license": "MIT",
+  "main": "index.js",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "mineflayer": "4.39.1",
+    "mineflayer-pathfinder": "2.4.5"
+  }
+}

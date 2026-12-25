@@ -27,6 +27,12 @@ section. This is enforced by the AGENTS.md "CHANGELOG.md" rule.
 
 ### Added
 
+- Experimental Mineflayer backend: `minecraft-ai-bridge-mcp --backend mineflayer`
+  controls a real game client instead of the MCPQ bot. Steve walks, digs, places
+  from the inventory, attacks, eats and stops under the game's own rules, with no
+  operator commands, behind the same permissions, reach limits and request-ID
+  handling. Needs Node.js 22 and, on a 26.2 server, ViaVersion and ViaBackwards
+  (`WITH_VIA=1 scripts/download-plugins.sh`). See docs/CLI.md.
 - Secret-free `steve-player` Hermes profile template v0.1.0 with Minecraft-only
   MCP tools, a player-specific SOUL, GPT-6 Luna default, pinned official Claude
   subscription plugin/Haiku fallback, PATH-wrapper installer, and bounded live

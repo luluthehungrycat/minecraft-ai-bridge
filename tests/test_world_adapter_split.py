@@ -62,10 +62,9 @@ def test_mcpq_adapter_implements_both_protocols():
     assert isinstance(adapter, McpqCommandAdapter)
 
 
-async def test_observing_a_backend_without_handlers_sends_no_mcpq_commands():
-    """Observer reads through the backend's check_* handlers; none exist yet
-    for a non-MCPQ backend, so it gets an empty state instead of falling
-    back to MCPQ commands the adapter does not have."""
+async def test_observing_another_backend_sends_no_mcpq_commands():
+    """Observer reads through the backend's own check_* handlers, never through
+    MCPQ commands the adapter does not have."""
     client = MockMcpqClient()
     client.set_position(3, 70, -4)
     world = ReadOnlyWorld(client)
@@ -73,16 +72,16 @@ async def test_observing_a_backend_without_handlers_sends_no_mcpq_commands():
 
     state = await Observer(world).observe()
 
-    assert state.position is None
+    assert state.position == (3, 70, -4)
     assert client.commands_ran == commands_before
     assert await Observer(world).observe_position() == (3, 70, -4)
 
 
 async def test_a_non_mcpq_backend_never_reaches_mcpq_handlers(tmp_path):
     client = MockMcpqClient()
-    result = await execute_action(ReadOnlyWorld(client), ActionType.CHAT, {"message": "x"})
+    result = await execute_action(ReadOnlyWorld(client), ActionType.TELEPORT, {"x": 1})
     assert not result.success
-    assert client.chat_messages_sent == []
+    assert "No handler registered" in result.message
 
     auth = AuthzService(tmp_path / "authz.sqlite3")
     try:
@@ -94,16 +93,12 @@ async def test_a_non_mcpq_backend_never_reaches_mcpq_handlers(tmp_path):
         service = ControllerService(ReadOnlyWorld(client), auth, "AIBot")
         session = await service.open_session(token)
 
-        chat = await service.submit_action(
-            token, _request(session, ActionType.CHAT, {"message": "x"})
-        )
         walk = await service.submit_action(
             token, _request(session, ActionType.WALK_TO, {"x": 1, "z": 1}, "w")
         )
 
-        assert chat.status is ActionStatus.FAILED
         assert walk.status is ActionStatus.REJECTED
         assert walk.reason_code == "ACTION_NOT_SUPPORTED"
-        assert client.chat_messages_sent == []
+        assert client.commands_ran == []
     finally:
         auth.close()

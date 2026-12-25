@@ -2428,15 +2428,18 @@ _HANDLERS: dict[ActionType, Handler] = {
     ActionType.DONE: _done,
 }
 
-# Handler tables keyed by ``Capabilities.backend`` value. Only MCPQ exists so
-# far; another backend registers its own table instead of reusing MCPQ's
-# command-based handlers.
 # Each table's handlers take that backend's adapter type (MCPQ's take a
 # McpqCommandAdapter), so the shared signature is untyped in the adapter.
 BackendHandler = Callable[[Any, dict[str, Any]], Awaitable[ActionResult]]
-_HANDLERS_BY_BACKEND: dict[str, Mapping[ActionType, BackendHandler]] = {"mcpq": _HANDLERS}
 
 
 def handler_table(backend: str) -> Mapping[ActionType, BackendHandler]:
     """Return the action handlers for ``backend`` (empty if it has none)."""
-    return MappingProxyType(_HANDLERS_BY_BACKEND.get(backend, {}))
+    if backend == "mcpq":
+        return MappingProxyType(_HANDLERS)
+    if backend == "mineflayer":
+        # Imported on use: that module builds on this one.
+        from .mineflayer_actions import HANDLERS
+
+        return MappingProxyType(HANDLERS)
+    return MappingProxyType({})

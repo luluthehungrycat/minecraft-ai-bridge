@@ -87,10 +87,29 @@ single instance to `ActionService`, `Observer`, `InventoryManager`,
 `ChatCommandHandler`, and `SelfPreservationLayer`; built-in runtime reads
 (position, player info, chat events, time, players, biome, block get, hurt
 source) route through it. The raw `McpqClient` remains only for connection
-lifecycle (`connect`/`disconnect`). This is a Phase A slice: the protocol
-covers only the methods the runtime currently consumes and is not yet a full
-backend contract for Mineflayer or any other transport. External MCP access is
-unchanged and remains out of scope.
+lifecycle (`connect`/`disconnect`). The protocol covers only the methods the runtime consumes.
+
+### Mineflayer backend (Phase D, experimental)
+
+`MineflayerWorldAdapter` (`runtime/mineflayer_adapter.py`) implements the same
+Protocol over a real game client. It runs `mineflayer-sidecar/index.js` and
+exchanges newline-delimited JSON with it over stdin/stdout. Its handlers are in
+`minecraft/mineflayer_actions.py`; `handler_table()` picks them by backend, so
+policy, reach, idempotency and audit are exactly those of MCPQ.
+
+- One process is one server connection. When either ends, a new process joins
+  with backoff.
+- A running operation watches the same signal MCPQ's multi-step handlers check
+  between steps, so `stop` and a waiting safety reflex both end it. The stop
+  names the operation, so a late one never ends the next.
+- An operation that ignores its deadline and the stop after it gets its process
+  killed. That, and a process dying mid-operation, raise
+  `BackendOutcomeUnknownError`.
+- The sidecar halts when the bridge is silent for 5 seconds, leaves when stdin
+  closes, never sees the bridge's tokens, and refuses chat that would run a command.
+
+Only `minecraft-ai-bridge-mcp --backend mineflayer` uses it. The built-in agent
+still needs MCPQ for provisioning and follow mode.
 
 ### Runtime contract schemas
 

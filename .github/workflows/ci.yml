@@ -61,6 +61,21 @@ jobs:
         working-directory: bot-plugin
         run: ./gradlew --no-daemon clean build
 
+  mineflayer-sidecar:
+    name: Mineflayer Sidecar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pinned packages and test (no server needed)
+        working-directory: mineflayer-sidecar
+        run: npm ci --ignore-scripts && npm test
+
   test:
     name: Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest

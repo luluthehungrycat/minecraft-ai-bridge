@@ -11,11 +11,12 @@ Usage::
 The Steve, MCPQ connection, and Authz database come from ``config.yaml``
 (``authz.steve_id``, ``mc_api.*``, ``authz.database_path``). The operator's
 world-admin token is read only from ``AUTHZ_WORLD_ADMIN_TOKEN``. The bot
-entity must already exist in the world; this server does not summon it. The
-bot's safety reflexes (attack, eat, heal) run for as long as the server does
-and preempt controller actions while they act. Webhook subscriptions in the
-config's ``webhooks`` section receive the event journal for as long as the
-server runs.
+entity must already exist in the world; this server does not summon it. With
+``--backend mineflayer`` the bot is instead a game client this server starts
+(the ``mineflayer`` config section) and MCPQ is not used. The bot's safety
+reflexes (attack, eat, heal) run for as long as the server does and preempt
+controller actions while they act. Webhook subscriptions in the config's
+``webhooks`` section receive the event journal for as long as the server runs.
 """
 
 from __future__ import annotations
@@ -46,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Serve one Minecraft bot to MCP clients over stdio or Streamable HTTP.",
     )
     parser.add_argument("--config", default="config.yaml", help="Path to config.yaml")
+    parser.add_argument(
+        "--backend",
+        choices=("mcpq", "mineflayer"),
+        default="mcpq",
+        help="mcpq: server-side bot moved by commands; mineflayer: a game client that plays",
+    )
     parser.add_argument("--transport", choices=("stdio", "http"), default="stdio")
     parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address")
     parser.add_argument("--port", type=int, default=8765, help="HTTP port")
@@ -163,6 +170,7 @@ async def serve(args: argparse.Namespace, config: AppConfig) -> None:
     """Connect the runtime services and serve until the transport stops."""
     from ..bridge.controller_safety import ControllerSafety
     from ..minecraft.mc_api import McpqClient
+    from ..minecraft.world_types import WorldAdapter
     from ..runtime import (
         AuthzService,
         ControllerService,
@@ -173,6 +181,7 @@ async def serve(args: argparse.Namespace, config: AppConfig) -> None:
         webhook_subscriptions,
     )
     from ..runtime.controller_service import ReachLimits
+    from ..runtime.mineflayer_adapter import MineflayerWorldAdapter, default_sidecar_command
     from ..runtime.world_adapter import McpqWorldAdapter
     from .mcp_server import build_mcp_server
 
@@ -191,13 +200,29 @@ async def serve(args: argparse.Namespace, config: AppConfig) -> None:
     # at any later step (or in another cleanup) still closes everything
     # opened so far, in reverse order.
     async with AsyncExitStack() as stack:
-        api = config.mc_api
-        mc = McpqClient(host=api.host, port=api.port, player_name=api.player_name)
-        # Registered before connect(): connect() cleans up after an ordinary
-        # failure itself, but not after cancellation mid-connect, and
-        # disconnect() is a no-op on a client that never connected.
-        stack.push_async_callback(mc.disconnect)
-        await mc.connect()
+        # Each client's cleanup is registered before connect(): connect() cleans
+        # up after an ordinary failure itself, but not after cancellation
+        # mid-connect, and disconnect() is a no-op on a client that never
+        # connected.
+        world: WorldAdapter
+        if args.backend == "mineflayer":
+            game = config.mineflayer
+            client = MineflayerWorldAdapter(
+                default_sidecar_command(game.sidecar_dir),
+                host=game.host,
+                port=game.port,
+                username=game.username,
+                version=game.version,
+            )
+            stack.push_async_callback(client.disconnect)
+            await client.connect()
+            world = client
+        else:
+            api = config.mc_api
+            mc = McpqClient(host=api.host, port=api.port, player_name=api.player_name)
+            stack.push_async_callback(mc.disconnect)
+            await mc.connect()
+            world = McpqWorldAdapter(mc)
         authz = AuthzService(config.authz.database_path)
         stack.callback(authz.close)
         store = SqliteActionOutcomeStore(Path(args.outcome_store))
@@ -220,7 +245,7 @@ async def serve(args: argparse.Namespace, config: AppConfig) -> None:
         stack.callback(tasks.close)
         safety_authority = object()
         controller = ControllerService(
-            McpqWorldAdapter(mc),
+            world,
             authz,
             steve_id,
             world_admin_token=config.authz.world_admin_token.get_secret_value(),

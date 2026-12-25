@@ -1,6 +1,6 @@
 # RFC-0001 Phase D — Mineflayer backend design spike
 
-- **Status:** Design spike (2026-11-10). Not implemented.
+- **Status:** First backend slice implemented (2026-12-25); see [section 8](#8-implementation-2026-12-25). The sections before it are the design and its evidence.
 - **Parent:** [RFC-0001](RFC-0001-harness-agnostic-agent-runtime.md), Phase D.
 - **Gate (from the RFC):** simple observe/move/dig/place/stop tasks pass through the **same** Python `ActionService`; policies remain enforced during network or sidecar faults.
 - **2026-11-15 update:** the native flat-ground control probe in [section 1.3](#13-isolated-native-control-probe-2026-11-15) passed, but it is not the Phase D gate and does not resolve the earlier correction failures. The historical observations below remain intact.
@@ -238,9 +238,38 @@ The test mirrors `tests/test_phase_c_integration.py`: a live server and a Minefl
 - a controller with `steve:world:move` but not `steve:world:edit` cannot cause a block change by walking into an obstacle;
 - a replayed request ID does not dig or place twice.
 
+## 8. Implementation (2026-12-25)
+
+`mineflayer-sidecar/`, `runtime/mineflayer_adapter.py` and
+`minecraft/mineflayer_actions.py`. The gate in section 7 is
+`tests/test_mineflayer_integration.py`; it passed on Paper 26.2 build 123 with
+ViaVersion/ViaBackwards 5.12.2 and mineflayer 4.39.1.
+
+**Movement.** The walks past a stone wall, fences, glass panes, stairs, slabs, a
+step, a closed door and a water trench all arrived with 0 corrections, and the
+server and client agreed on the end position. Not tested: ladders, ceilings,
+swimming in depth, moving mobs in the way, unloaded terrain.
+
+**A second upstream bug.** mineflayer-pathfinder 2.4.5 sometimes answered "No path
+to the goal!" on open ground. `postProcessPath` shifts the nodes of a partial path
+in place while the search still uses them, so a search longer than one 40 ms tick
+can no longer recognise its goal. `pathfinder-fix.js` hands out copies.
+
+**Where it differs from the design above:**
+- No `adapter.interrupt(op_id)`. The handler polls the existing stop/safety signal
+  and stops its own operation by ID, which also gives safety reflexes the same path.
+- After an overrun and a stop, a late answer is used if it arrives within 6 s.
+  Only without one is the process killed and the outcome unknown.
+- A process death is the epoch: replies cannot outlive their process's pipe.
+- `heal` eats a golden apple instead of being unsupported.
+- No `[mineflayer]` Python extra, since the backend adds no Python dependency.
+
+**Known limits.** The attack reflex hits once per observed health drop with
+whatever is held, so an unarmed Steve loses to a real mob.
+
 ## Next steps
 
 1. **Done:** the live compatibility check ([section 1.1](#11-live-compatibility-check-2026-11-10)). **Done (2026-11-23):** the cause of the snap-back: float player width, `CLIPPED_INTO_BLOCK` ([section 1.5](#15-root-cause-float-player-width-2026-11-23)), with a validated client workaround on native and translated servers. **Open:** collision-shape fixtures beyond full blocks, and the upstream fix landing in a released prismarine-physics.
 2. Refactor first, with no behaviour change. **Done** (#54): select the handler table by backend; add `Capabilities.actions` and return `ACTION_NOT_SUPPORTED` per action; add the `BackendOutcomeUnknownError` path to ActionService. **Done** (#55): the lock-free `stop` controller call. On MCPQ it stops every dispatch running at that moment at its next multi-step check, using a stop generation instead of `(epoch, op_id)`; the sidecar adapter adds `adapter.interrupt(op_id)` with the targeting described in section 4. **Done** (#56): split `WorldAdapter` into the shared protocol and the MCPQ-only `McpqCommandAdapter`. Only MCPQ's action handlers (and the orchestrator's follow mode, which is MCPQ-specific) use commands. Observer, InventoryManager, safety reflexes and chat commands already read through shared methods or through the backend's own `check_*` handlers, so the Mineflayer handler table must provide `check_*` handlers returning the same result data keys (for example `position_raw`), or Observer needs a per-backend reader.
-3. Sidecar and `MineflayerWorldAdapter` behind an optional extra (`[mineflayer]`), with unit tests that use a fake sidecar speaking the JSON-RPC protocol.
-4. Live gate test as described in section 7.
+3. **Done** (2026-12-25, section 8): sidecar and `MineflayerWorldAdapter` behind an optional extra (`[mineflayer]`), with unit tests that use a fake sidecar speaking the JSON-RPC protocol.
+4. **Done** (2026-12-25, section 8): live gate test as described in section 7.
