@@ -440,12 +440,12 @@ pip install -e "."
 
 ## Testing
 
-The project has **1197 deterministic tests** plus 26 live integration tests organized in two tiers:
+The project has **1201 deterministic tests** plus 29 live integration tests organized in two tiers:
 
 | Tier | Count | Description | Dependencies |
 |------|-------|-------------|--------------|
-| **Deterministic** | 1197 | Action handlers, NBT parsing, memory, goal fallbacks, config, chat commands, inventory manager, observer, orchestrator, runtime (action gate, authorization, sessions, safety, events, tasks, webhooks), MCP adapter, player profile template, and smoke runner | `MockMcpqClient` / `MockLLMClient`; MCP tests need the `[mcp]` extra (in `[dev]`) |
-| **Integration** | 26 | Full think-act-observe loop with real MCPQ + real LLM (12), `minecraft-ai-bridge-mcp` over stdio and HTTP (2), the RFC-0001 Phase C gate (1), and the Phase D Mineflayer gate (11) | Paper 26.2 build 123 + MCPQ v2.2 + bot plugin + OpenRouter API key |
+| **Deterministic** | 1201 | Action handlers, NBT parsing, memory, goal fallbacks, config, chat commands, inventory manager, observer, orchestrator, runtime (action gate, authorization, sessions, safety, events, tasks, webhooks), MCP adapter, player profile template, and smoke runner | `MockMcpqClient` / `MockLLMClient`; MCP tests need the `[mcp]` extra (in `[dev]`) |
+| **Integration** | 29 | Full think-act-observe loop with real MCPQ + real LLM (12), `minecraft-ai-bridge-mcp` over stdio and HTTP (2), the RFC-0001 Phase C gate (1), and the Phase D Mineflayer gate (14) | Paper 26.2 build 123 + MCPQ v2.2 + bot plugin + OpenRouter API key |
 
 ### Test Infrastructure
 

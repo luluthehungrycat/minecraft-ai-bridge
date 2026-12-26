@@ -185,13 +185,21 @@ Settings are in the `mineflayer` section of `config.yaml` or in `MINEFLAYER_HOST
 - **Name:** use a different username from the MCPQ bot. With the same name the
   server sees one player and kicks the first.
 - **Actions:** `walk_to`, `break_block`, `place_block`, `attack`, `eat`, `heal`
-  (eats a golden apple), `stop`, chat and all observations. The rest, such as
-  `teleport`, `craft_item` and `equip_item`, are refused with
+  (eats a golden apple), `craft_item`, `equip_item`, `stop`, chat and all
+  observations. The rest, such as `teleport` and `drop_item`, are refused with
   `ACTION_NOT_SUPPORTED`. Permissions and reach limits are the same as on MCPQ.
 - **`walk_to`** goes around and over obstacles but never digs, places or opens a
-  door. `data.corrections` counts how often the server moved the bot back.
+  door. Given the exact position of a solid block, such as a log, it walks up to it. `data.corrections` counts how often the server moved the bot back.
+- **`craft_item`** `{item_type, amount}` uses carried ingredients and makes at
+  least `amount`. A 3x3 recipe needs a visible crafting table within reach.
+- **`place_block`** without coordinates uses the nearest free spot on the ground.
+- **`equip_item`** takes `{item_type}`, not a hotbar slot, and holds that item.
+- **Finding things:** `scan` with `{block_type, radius}` lists the nearest such
+  blocks with coordinates (`log` finds every kind of log; radius up to 48; blocks
+  with no open side are left out). `scan_entities` lists dropped items with their
+  positions. Walk onto one to pick it up.
 - **Failures** carry a code in `data.failure`, for example `NOT_REACHABLE`,
-  `NOT_VISIBLE`, `NO_ITEM`, `NO_BLOCK` or `REFUSED`.
+  `NOT_VISIBLE`, `NO_ITEM`, `NO_INGREDIENTS`, `NEEDS_TABLE`, `NO_BLOCK` or `REFUSED`.
 - **Lost client:** the running action ends as `OUTCOME_UNKNOWN` and is not
   repeated. The bridge rejoins by itself; until then actions are refused.
 - **Durable tasks** can use `break_block` and `place_block`, but not walking.

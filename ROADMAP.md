@@ -113,7 +113,8 @@ This document outlines the development priorities, completed work, and future pl
 - [x] Controller `stop` that never waits for the dispatch lock (`ActionService.interrupt()`)
 - [x] Split `WorldAdapter` into a shared observation protocol and an MCPQ command protocol (`McpqCommandAdapter`)
 - [x] Optional Node.js sidecar behind `WorldAdapter`; observe/move/dig/place/stop through the same `ActionService` (`--backend mineflayer`, live gate passed 2026-12-25 on Paper 26.2 through ViaBackwards)
-- [ ] Survival loop on the Mineflayer backend: equip, craft, interact, collect drops; then a live demo that starts empty-handed and ends with a wooden pickaxe
+- [x] Survival loop on the Mineflayer backend: find blocks, equip, craft, collect drops; live demo from empty hands to a wooden pickaxe (4 of 5 runs in the last batch, 2026-12-26, see `docs/testing/live-demo.md`)
+- [ ] Interact with doors and containers on the Mineflayer backend; survival play with hostile mobs
 - [ ] Run the built-in agent on the Mineflayer backend (provisioning and follow mode still need MCPQ)
 - [ ] Native 26.2 once Mineflayer releases it, dropping ViaVersion/ViaBackwards
 

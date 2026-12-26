@@ -27,6 +27,12 @@ section. This is enforced by the AGENTS.md "CHANGELOG.md" rule.
 
 ### Added
 
+- Survival crafting on the Mineflayer backend: `craft_item` with real recipes and
+  ingredients, `equip_item` by item, `scan` with `block_type` to find blocks such
+  as logs, dropped items in `scan_entities`, `walk_to` up to a solid block, and
+  `place_block` on the nearest free spot. The `pickaxe` scene of
+  `scripts/live-demo.py` has an LLM go from empty hands to a wooden pickaxe in a
+  natural forest, graded from the server's statistics.
 - Experimental Mineflayer backend: `minecraft-ai-bridge-mcp --backend mineflayer`
   controls a real game client instead of the MCPQ bot. Steve walks, digs, places
   from the inventory, attacks, eats and stops under the game's own rules, with no

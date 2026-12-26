@@ -45,11 +45,23 @@ def operate(request: int, method: str, params: dict) -> None:
         running.remove(request)
         return fail(request, "NOT_REACHABLE")
     results = {
-        "goto": {"position": [x, 64, params.get("z")], "corrections": 0},
-        "dig": {"block": "oak_log", "tool": None},
-        "place": {"block": params.get("item")},
+        "goto": {
+            "position": [x, 64, params.get("z")],
+            "corrections": 0,
+            "beside": None,
+            "collected": [],
+        },
+        "dig": {
+            "block": "oak_log",
+            "tool": None,
+            "drops": [{"item": "oak_log", "position": [3.5, 64.0, 0.25]}],
+            "collected": [{"item": "oak_sapling", "count": 1}],
+        },
+        "place": {"block": params.get("item"), "position": [x or 0, 64, 0]},
         "attack": {"type": (params.get("types") or ["?"])[0], "hit": True},
         "consume": {"health": 20, "food": 20},
+        "equip": {"item": params.get("item")},
+        "craft": {"item": params.get("item"), "count": params.get("amount"), "table": False},
     }
     running.remove(request)
     send({"id": request, "result": results[method]})
@@ -63,7 +75,7 @@ for line in sys.stdin:
         entry = {"pid": os.getpid(), "at": time.time(), "env": sorted(os.environ), **message}
         log.write(json.dumps(entry) + "\n")
         log.flush()
-    if method in ("goto", "dig", "place", "attack", "consume"):
+    if method in ("goto", "dig", "place", "attack", "consume", "equip", "craft"):
         if running:
             fail(request, "BUSY")
             continue
@@ -95,7 +107,14 @@ for line in sys.stdin:
         send({"id": request, "result": {"block": "stone", "biome": "plains"}})
     elif method == "entities":
         found = [{"type": "zombie", "distance": 2.0}, {"type": "cow", "distance": 3.0}]
+        found.append(
+            {"type": "item", "distance": 4, "item": "oak_log", "count": 2, "position": [4, 64, 0]}
+        )
         send({"id": request, "result": {"entities": found}})
+    elif method == "find_blocks":
+        blocks = [{"type": "oak_log", "position": [3, 64, 0]}]
+        known = params["block"] == "log"
+        send({"id": request, "result": {"known": known, "blocks": blocks if known else []}})
     elif method == "chat" and params["message"] == "die":
         send({"event": "died", "message": "Steve was slain by Zombie"})
         send({"id": request, "result": {}})

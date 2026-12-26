@@ -76,3 +76,21 @@ async def test_defence_is_graded_from_real_journal_rows(demo, tmp_path):
         assert len(demo.grade_defence([], False)) == 2
     finally:
         journal.close()
+
+
+def test_pickaxe_is_graded_from_the_server_statistics(demo):
+    good = dict.fromkeys(demo.STATISTICS, 1) | {
+        "mab_mined_oak": 2,
+        "mab_got_oak": 2,
+        "mab_walked": 900,
+        "mab_deaths": 0,
+    }
+    inventory = '[{id: "minecraft:wooden_pickaxe", count: 1}]'
+    assert demo.grade_pickaxe(good, inventory) == []
+    # A pickaxe that was handed over leaves no trace in the statistics.
+    given = dict.fromkeys(demo.STATISTICS, 0)
+    assert len(demo.grade_pickaxe(given, inventory)) == 6
+    assert demo.grade_pickaxe(good | {"mab_deaths": 1}, "[]") == [
+        "Steve died",
+        "no wooden pickaxe in the inventory",
+    ]

@@ -46,7 +46,7 @@ MC_PORT = int(os.environ.get("MC_API_PORT", "1789"))
 GAME_PORT = int(os.environ.get("MC_GAME_PORT", "25565"))
 SIDECAR = Path(__file__).resolve().parents[1] / "mineflayer-sidecar"
 NAME = "MabGate"
-WORLD_SCOPES = {"steve:world:move", "steve:world:edit", "steve:world:combat"}
+WORLD_SCOPES = {f"steve:world:{group}" for group in ("move", "edit", "items", "combat")}
 
 # Arena: a stone floor in the sky. Block (x, y, z) below is relative to this.
 OX, OY, OZ = 40, 200, 40
@@ -161,6 +161,11 @@ async def operator() -> AsyncIterator[Operator]:
     x, _, z = _at(0, 0, 0)
     area = f"{x} {z} {x + SIZE_X} {z + SIZE_Z}"
     await op.run(f"forceload add {area}")
+    # A fill does nothing while the chunks are still loading.
+    async with asyncio.timeout(20):
+        while not await op.is_block((1, 0, 6), "stone"):
+            await op.clear()
+            await asyncio.sleep(0.2)
     await op.clear()
     try:
         yield op
@@ -264,6 +269,10 @@ async def test_a_walk_changes_nothing_and_cannot_break_in(steve, operator):
     result = await steve.act(ActionType.WALK_TO, x=12, y=1, z=6)
     assert result.status is ActionStatus.FAILED, result
     assert result.data["failure"] == "NOT_REACHABLE", result
+    # A solid target means walking up to it.
+    beside = await steve.act(ActionType.WALK_TO, x=10, y=3, z=6)
+    assert beside.data["beside"] == "dirt", beside
+    assert math.dist((await operator.position())[::2], (10.5, 6.5)) <= 2.6
     x, y, z = _at(10, 1, 4)
     count = await operator.run(f"fill {x} {y} {z} {x + 4} {y + 2} {z + 4} stone replace dirt")
     assert "57" in count, count  # 5*3*5 minus the 3*2*3 room
@@ -299,6 +308,93 @@ async def test_digs_collects_and_places_with_real_items(steve, operator):
     assert replay.action_id == dug.action_id
     await asyncio.sleep(4)
     assert await operator.is_block((3, 1, 6), "oak_log")
+
+
+async def test_collects_a_drop_it_cannot_stand_on(steve, operator):
+    await operator.fill((6, 1, 6), (6, 3, 6), "oak_log")
+    await steve.sees((6, 3, 6), "oak_log")
+    # Under the rest of the trunk: a gap one block high.
+    await operator.fill((6, 1, 6), (6, 1, 6), "air")
+    x, y, z = _at(6.5, 1, 6.5)
+    await operator.put(1.5, 6.5)
+    await operator.run(f'summon item {x} {y} {z} {{Item:{{id:"oak_log",count:1}}}}')
+    await asyncio.sleep(1)
+    walk = await steve.act(ActionType.WALK_TO, x=6.5, y=1, z=6.5)
+    assert walk.status is ActionStatus.SUCCEEDED, walk
+    assert walk.data["collected"] == [{"item": "oak_log", "count": 1}], walk
+    assert "oak_log" in await operator.run(f"data get entity {NAME} Inventory")
+
+
+async def test_reaches_a_trunk_wrapped_in_leaves(steve, operator):
+    await operator.fill((7, 1, 5), (9, 3, 7), "oak_leaves[persistent=true]")
+    await operator.fill((8, 1, 6), (8, 3, 6), "oak_log")
+    await steve.sees((8, 3, 6), "oak_log")
+    walk = await steve.act(ActionType.WALK_TO, x=8, y=2, z=6)
+    assert walk.data["beside"] == "oak_log", walk
+    for _ in range(4):
+        dug = await steve.act(ActionType.BREAK_BLOCK, x=8, y=2, z=6)
+        if dug.status is ActionStatus.SUCCEEDED:
+            break
+        assert dug.data["failure"] == "NOT_VISIBLE", dug
+        leaf = [int(v) for v in re.findall(r"-?\d+", dug.message.split("oak_leaves at")[1])[:3]]
+        await steve.act(ActionType.BREAK_BLOCK, x=leaf[0] - OX, y=leaf[1] - OY, z=leaf[2] - OZ)
+    await operator.wait_block((8, 2, 6), "air")
+
+
+async def test_logs_become_a_pickaxe_that_mines_stone(steve, operator):
+    """Real recipes with real ingredients: the server's inventory and statistics agree."""
+    objectives = {
+        "mab_table": "minecraft.crafted:minecraft.crafting_table",
+        "mab_pick": "minecraft.crafted:minecraft.wooden_pickaxe",
+    }
+    for name, criterion in objectives.items():
+        await operator.run(f"scoreboard objectives remove {name}")
+        await operator.run(f"scoreboard objectives add {name} {criterion}")
+    try:
+        await operator.run(f"give {NAME} oak_log 3")
+        async with asyncio.timeout(5):
+            while not (await steve.world.snapshot())["inventory"]:
+                await asyncio.sleep(0.05)
+
+        async def craft(item, amount=1):
+            return await steve.act(ActionType.CRAFT_ITEM, item_type=item, amount=amount)
+
+        nothing = await craft("wooden_pickaxe")
+        assert nothing.data["failure"] == "NO_INGREDIENTS"
+        assert "still need 3 planks (any one kind) and 2 stick" in nothing.message
+        assert (await craft("bedrock")).data["failure"] == "NO_RECIPE"
+        assert (await craft("oak_planks", 12)).data["count"] == 12
+        assert (await craft("stick", 4)).data["count"] == 4
+        assert (await craft("wooden_pickaxe")).data["failure"] == "NEEDS_TABLE"
+        assert (await craft("crafting_table")).status is ActionStatus.SUCCEEDED
+        inside = await steve.act(ActionType.PLACE_BLOCK, x=1, y=1, z=6, block_type="crafting_table")
+        assert inside.data["failure"] == "OCCUPIED", inside
+        placed = await steve.act(ActionType.PLACE_BLOCK, block_type="crafting_table")
+        assert placed.status is ActionStatus.SUCCEEDED, placed
+        pickaxe = await craft("wooden_pickaxe")
+        assert pickaxe.status is ActionStatus.SUCCEEDED and pickaxe.data["table"], pickaxe
+
+        inventory = await operator.run(f"data get entity {NAME} Inventory")
+        counts = {
+            item: int(count)
+            for item, count in re.findall(r'id: "minecraft:(\w+)", count: (\d+)', inventory)
+        }
+        assert counts == {"oak_planks": 3, "stick": 2, "wooden_pickaxe": 1}, inventory
+        for name in objectives:
+            assert " has 1 " in await operator.run(f"scoreboard players get {NAME} {name}")
+
+        held = await steve.act(ActionType.EQUIP_ITEM, item_type="wooden_pickaxe")
+        assert held.status is ActionStatus.SUCCEEDED, held
+        await operator.fill((1, 1, 8), (1, 1, 8), "stone")
+        await steve.sees((1, 1, 8), "stone")
+        assert (await steve.act(ActionType.BREAK_BLOCK, x=1, y=1, z=8)).data["block"] == "stone"
+        found = await steve.act(ActionType.SCAN_ENTITIES)
+        assert "cobblestone" in [i["item"] for i in found.data["items"]] or (
+            "cobblestone" in await operator.run(f"data get entity {NAME} Inventory")
+        ), found
+    finally:
+        for name in objectives:
+            await operator.run(f"scoreboard objectives remove {name}")
 
 
 async def test_edits_obey_reach_visibility_and_the_server(steve, operator):

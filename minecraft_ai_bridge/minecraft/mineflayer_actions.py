@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .actions import (
     _SCAN_ENTITY_TYPES,
@@ -29,6 +29,7 @@ from .actions import (
     _is_food,
     _list_players,
     _safety_interrupted,
+    _sanitize_amount,
     _sanitize_resource_id,
     _scan,
     _should_attack,
@@ -82,8 +83,17 @@ def _edit_target(params: Mapping[str, Any]) -> dict[str, int]:
 # ── Physical actions ────────────────────────────────────────────────────
 
 
+def _picked_up(collected: list[dict[str, Any]]) -> str:
+    if not collected:
+        return ""
+    return ". Picked up " + ", ".join(f"{stack['count']} {stack['item']}" for stack in collected)
+
+
 async def _walk_to(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
     """Walk to the block at x, z (and y if given), around obstacles and over steps.
+
+    With y given and a solid block there, walk up to that block instead, to where
+    it can be seen and reached.
 
     Never digs, places or opens anything on the way, and never teleports.
     """
@@ -116,7 +126,14 @@ async def _walk_to(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> Action
     assert reply is not None
     # Times the server moved the bot back; a clean walk has none.
     data["corrections"] = reply["corrections"]
-    return ActionResult(True, action, f"Walked to ({x:g}, {z:g})", data)
+    data["beside"] = reply["beside"]
+    if reply["beside"]:
+        stand = ", ".join(f"{value:.1f}" for value in reply["position"])
+        message = f"Standing at ({stand}), within reach of the {reply['beside']}"
+    else:
+        message = f"Walked to ({x:g}, {z:g})"
+    data["collected"] = reply["collected"]
+    return ActionResult(True, action, message + _picked_up(reply["collected"]), data)
 
 
 async def _break_block(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
@@ -131,16 +148,35 @@ async def _break_block(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> Ac
         return failed
     assert reply is not None
     where = f"({target['x']}, {target['y']}, {target['z']})"
+    drops = reply["drops"]
+    collected = reply["collected"]
+    message = f"Broke {reply['block']} at {where}{_picked_up(collected)}"
+    if drops:
+        lying = "; ".join(
+            f"{drop['item']} at ({', '.join(f'{v:.1f}' for v in drop['position'])})"
+            for drop in drops
+        )
+        message += f". Not picked up yet: {lying}. Walk onto a drop to collect it"
     return ActionResult(
-        True, action, f"Broke {reply['block']} at {where}", {**target, "block": reply["block"]}
+        True,
+        action,
+        message,
+        {**target, "block": reply["block"], "drops": drops, "collected": collected},
     )
 
 
 async def _place_block(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
-    """Place one ``block_type`` from the inventory at x, y, z, against a neighbour."""
+    """Place one ``block_type`` from the inventory at x, y, z, against a neighbour.
+
+    Without coordinates it goes on the nearest free spot on the ground.
+    """
     action = ActionType.PLACE_BLOCK
     try:
-        target = _edit_target(params)
+        target: dict[str, Any] = (
+            dict.fromkeys("xyz")
+            if all(params.get(axis) is None for axis in "xyz")
+            else _edit_target(params)
+        )
         block_type = _sanitize_resource_id(params.get("block_type", "stone"), "block_type")
     except ValueError as exc:
         return _fail(action, f"place_block needs x, y, z and block_type: {exc}")
@@ -148,6 +184,7 @@ async def _place_block(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> Ac
     if failed is not None:
         return failed
     assert reply is not None
+    target = dict(zip("xyz", reply["position"], strict=True))
     where = f"({target['x']}, {target['y']}, {target['z']})"
     return ActionResult(
         True, action, f"Placed {reply['block']} at {where}", {**target, "block": reply["block"]}
@@ -207,6 +244,44 @@ async def _heal(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionRes
     if item not in _HEALING_ITEMS:
         return _fail(ActionType.HEAL, "heal needs heal_item golden_apple or enchanted_golden_apple")
     return await _consume(mc, ActionType.HEAL, item)
+
+
+async def _equip_item(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
+    """Hold ``item_type`` from the inventory. MCPQ's hotbar ``slot`` is not used here."""
+    action = ActionType.EQUIP_ITEM
+    if params.get("item_type") is None:
+        return _fail(action, "equip_item needs item_type on this backend, not a slot")
+    try:
+        item = _sanitize_resource_id(params["item_type"], "item_type")
+    except ValueError as exc:
+        return _fail(action, str(exc))
+    reply, failed = await _operate(mc, action, "equip", {"item": item}, 5.0)
+    if failed is not None:
+        return failed
+    assert reply is not None
+    held = reply["item"]
+    return ActionResult(held == item, action, f"Holding {held}", {"item": held})
+
+
+async def _craft_item(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
+    """Craft at least ``amount`` of ``item_type`` from carried ingredients.
+
+    Recipes larger than 2x2 need a crafting table in reach. What was made before
+    a failure stays in the inventory.
+    """
+    action = ActionType.CRAFT_ITEM
+    if params.get("item_type") is None:
+        return _fail(action, "craft_item needs item_type")
+    try:
+        item = _sanitize_resource_id(params["item_type"], "item_type")
+        amount = _sanitize_amount(params.get("amount", 1))
+    except ValueError as exc:
+        return _fail(action, str(exc))
+    reply, failed = await _operate(mc, action, "craft", {"item": item, "amount": amount}, 60.0)
+    if failed is not None:
+        return failed
+    assert reply is not None
+    return ActionResult(True, action, f"Crafted {reply['count']} {item}", reply)
 
 
 # ── Observations ────────────────────────────────────────────────────────
@@ -272,8 +347,35 @@ async def _check_weather(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> 
     return ActionResult(True, ActionType.CHECK_WEATHER, weather, {"weather_raw": weather})
 
 
+async def _scan_blocks(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
+    """The usual scan, or with ``block_type`` the nearest blocks of that type.
+
+    A family name works too: ``log`` finds every kind of log.
+    """
+    action = ActionType.SCAN
+    if params.get("block_type") is None:
+        return await _scan(cast("Any", mc), params)
+    try:
+        block = _sanitize_resource_id(params["block_type"], "block_type")
+        radius = max(1, min(int(params.get("radius", 32)), 48))
+    except (TypeError, ValueError, OverflowError) as exc:
+        return _fail(action, str(exc))
+    found = await mc.find_blocks(block, radius, 24)
+    if found is None:
+        return _fail(action, _DISCONNECTED, failure="NOT_CONNECTED")
+    if not found["known"]:
+        return _fail(action, f"there is no block called {block}", failure="UNKNOWN_BLOCK")
+    blocks = found["blocks"]
+    return ActionResult(
+        True,
+        action,
+        f"Found {len(blocks)} {block} within {radius} blocks, nearest first",
+        {"radius": radius, "block_type": block, "blocks": blocks},
+    )
+
+
 async def _scan_entities(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> ActionResult:
-    """List hostile mob types within ``radius`` (default and maximum 16)."""
+    """List hostile mob types and dropped items within ``radius`` (default and maximum 16)."""
     try:
         radius = max(1, min(int(params.get("radius", 16)), 16))
     except (TypeError, ValueError, OverflowError):
@@ -291,6 +393,12 @@ async def _scan_entities(mc: MineflayerWorldAdapter, params: dict[str, Any]) -> 
             "radius": radius,
             "mobs": {mob: mob in seen for mob in _SCAN_ENTITY_TYPES},
             "mobs_nearby": detected,
+            # Walk onto a dropped item to pick it up.
+            "items": [
+                {"item": e["item"], "count": e["count"], "position": e["position"]}
+                for e in entities
+                if e.get("item")
+            ],
             "detailed": [
                 {
                     "type": mob,
@@ -313,6 +421,8 @@ HANDLERS: Mapping[ActionType, BackendHandler] = {
     ActionType.ATTACK: _attack,
     ActionType.EAT: _eat,
     ActionType.HEAL: _heal,
+    ActionType.EQUIP_ITEM: _equip_item,
+    ActionType.CRAFT_ITEM: _craft_item,
     ActionType.CHECK_POSITION: _check_position,
     ActionType.CHECK_HEALTH: _check_health,
     ActionType.CHECK_HUNGER: _check_hunger,
@@ -320,8 +430,8 @@ HANDLERS: Mapping[ActionType, BackendHandler] = {
     ActionType.CHECK_TIME: _check_time,
     ActionType.CHECK_WEATHER: _check_weather,
     ActionType.SCAN_ENTITIES: _scan_entities,
+    ActionType.SCAN: _scan_blocks,
     # These use only what every WorldAdapter provides.
-    ActionType.SCAN: _scan,
     ActionType.LIST_PLAYERS: _list_players,
     ActionType.CHAT: _chat,
     ActionType.WAIT: _wait,

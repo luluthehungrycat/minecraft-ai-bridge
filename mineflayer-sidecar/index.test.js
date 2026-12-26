@@ -24,7 +24,7 @@ test('greets, answers, refuses to act before it has joined, and ends with stdin'
   side.child.stdin.write('not json\n')
   side.send({ id: 1, method: 'ping' })
   assert.deepStrictEqual(await side.next(), { id: 1, result: {} })
-  for (const method of ['observe', 'goto', 'dig', 'place', 'attack', 'consume', 'chat']) {
+  for (const method of ['observe', 'goto', 'dig', 'place', 'attack', 'consume', 'equip', 'craft', 'find_blocks', 'chat']) {
     side.send({ id: 2, method, params: { deadline_ms: 100 } })
     assert.strictEqual((await side.next()).error.code, 'NOT_CONNECTED', method)
   }
@@ -73,4 +73,30 @@ test('a search split over ticks survives changes to the paths it hands out', () 
     for (const move of result.path) { move.x += 0.5; move.z += 0.5 }
   } while (result.status === 'partial')
   assert.strictEqual(result.status, 'success')
+})
+
+test('a click carries the state ID of its own window', () => {
+  const client = new (require('node:events'))()
+  const sent = []
+  client.write = (name, packet) => sent.push([name, packet.stateId])
+  require('./window-fix')(client)
+  client.emit('window_items', { windowId: 1, stateId: 4 })
+  client.emit('set_slot', { windowId: 0, stateId: 12 })
+  client.write('window_click', { windowId: 1, stateId: 12 })
+  client.write('window_click', { windowId: 0, stateId: 12 })
+  client.write('window_click', { windowId: 1, stateId: -1 })
+  client.write('other', { windowId: 1, stateId: 12 })
+  assert.deepStrictEqual(sent, [['window_click', 4], ['window_click', 12], ['window_click', -1], ['other', 12]])
+})
+
+test('a shortage names the kind only when it matters', () => {
+  const describe = require('./shortage')
+  const need = (...items) => items.map(([count, name]) => ({ count, name }))
+  assert.strictEqual(
+    describe([need([2, 'cherry_planks']), need([2, 'oak_planks']), need([2, 'bamboo'])]),
+    '2 planks (any one kind), or 2 bamboo')
+  assert.strictEqual(
+    describe([need([3, 'cherry_planks'], [2, 'stick']), need([3, 'oak_planks'], [2, 'stick'])]),
+    '3 planks (any one kind) and 2 stick')
+  assert.strictEqual(describe([need([3, 'cherry_planks']), need([1, 'oak_planks'])]), '1 oak_planks')
 })
