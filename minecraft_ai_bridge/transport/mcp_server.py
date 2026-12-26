@@ -145,7 +145,10 @@ def build_mcp_server(controller: ControllerService, *, stdio_token: str | None =
             "chat/done: {message}; wait: {seconds}; scan/scan_entities: {radius}. "
             "scan samples around the bot, not an arbitrary center, and is not a full block map. "
             "check_* and list_players take {}. Read capabilities first; MCPQ edits and crafting "
-            "are privileged simulations, not survival inventory consumption."
+            "are privileged simulations, not survival inventory consumption. When capabilities "
+            "report backend mineflayer, the bot plays as a survival player: walk_to also climbs "
+            "and descends, place_block uses an item from the inventory, break_block takes time "
+            "and needs a visible block, and actions missing from capabilities are refused."
         ),
     )
     async def submit_action(

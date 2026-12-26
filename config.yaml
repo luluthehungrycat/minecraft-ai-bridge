@@ -13,6 +13,15 @@ mc_api:
   port: 1789
   player_name: "AIBot"
 
+# Game client for `minecraft-ai-bridge-mcp --backend mineflayer`; see docs/CLI.md.
+# The username must differ from mc_api.player_name.
+mineflayer:
+  host: localhost
+  port: 25565
+  username: "Steve"
+  version: "26.1"
+  sidecar_dir: mineflayer-sidecar
+
 llm:
   # Provider: "openai", "anthropic", "ollama", "openrouter", "opencode_server"
   provider: openrouter

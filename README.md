@@ -179,6 +179,8 @@ MAB_CONTROLLER_TOKEN=... minecraft-ai-bridge-mcp --transport stdio
 
 Every call goes through the same action gate as the built-in agent: scoped credentials, one exclusive controller session per bot, reach limits, and independent attack/eat/heal safety reflexes. Its tools cover observation, single actions, event polling and acknowledgement, and durable step plans (`minecraft_create_task` and friends). See [docs/CLI.md](docs/CLI.md#mcp-server-minecraft-ai-bridge-mcp) for credentials, flags, and the tool list.
 
+By default the bot is moved by server commands. `--backend mineflayer` (experimental) plays through a real game client instead, which walks, digs and places like a survival player: see [Mineflayer backend](docs/CLI.md#mineflayer-backend).
+
 For a dedicated external player, see the secret-free
 [Steve Player Hermes profile template](profiles/steve-player/README.md): Minecraft
 MCP tools only, no host terminal/filesystem tools, a PATH wrapper, and optional
@@ -438,12 +440,12 @@ pip install -e "."
 
 ## Testing
 
-The project has **1152 deterministic tests** plus 15 live integration tests organized in two tiers:
+The project has **1197 deterministic tests** plus 26 live integration tests organized in two tiers:
 
 | Tier | Count | Description | Dependencies |
 |------|-------|-------------|--------------|
-| **Deterministic** | 1152 | Action handlers, NBT parsing, memory, goal fallbacks, config, chat commands, inventory manager, observer, orchestrator, runtime (action gate, authorization, sessions, safety, events, tasks, webhooks), MCP adapter, player profile template, and smoke runner | `MockMcpqClient` / `MockLLMClient`; MCP tests need the `[mcp]` extra (in `[dev]`) |
-| **Integration** | 15 | Full think-act-observe loop with real MCPQ + real LLM (12), `minecraft-ai-bridge-mcp` over stdio and HTTP (2), and the RFC-0001 Phase C gate (1) | Paper 26.2 build 123 + MCPQ v2.2 + bot plugin + OpenRouter API key |
+| **Deterministic** | 1197 | Action handlers, NBT parsing, memory, goal fallbacks, config, chat commands, inventory manager, observer, orchestrator, runtime (action gate, authorization, sessions, safety, events, tasks, webhooks), MCP adapter, player profile template, and smoke runner | `MockMcpqClient` / `MockLLMClient`; MCP tests need the `[mcp]` extra (in `[dev]`) |
+| **Integration** | 26 | Full think-act-observe loop with real MCPQ + real LLM (12), `minecraft-ai-bridge-mcp` over stdio and HTTP (2), the RFC-0001 Phase C gate (1), and the Phase D Mineflayer gate (11) | Paper 26.2 build 123 + MCPQ v2.2 + bot plugin + OpenRouter API key |
 
 ### Test Infrastructure
 

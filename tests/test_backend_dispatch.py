@@ -73,7 +73,7 @@ def test_mcpq_profile_lists_every_mcpq_handler_as_supported():
 
 
 def test_a_backend_without_a_table_has_no_handlers():
-    assert dict(handler_table(BackendKind.MINEFLAYER.value)) == {}
+    assert dict(handler_table("other")) == {}
 
 
 def test_handler_table_is_read_only():
@@ -86,12 +86,12 @@ async def test_dispatch_uses_the_adapter_backends_table():
     other = _mcpq_profile().model_copy(update={"backend": BackendKind.MINEFLAYER})
 
     result = await execute_action(
-        _ReportingAdapter(world, other), ActionType.CHAT, {"message": "x"}
+        _ReportingAdapter(world, other), ActionType.TELEPORT, {"x": 1, "y": 70, "z": 1}
     )
 
     assert not result.success
     assert "No handler registered" in result.message
-    assert world.chat_messages_sent == []
+    assert world.commands_ran == []
 
 
 async def test_execute_action_reraises_unknown_outcomes(monkeypatch):

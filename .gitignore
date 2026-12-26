@@ -30,6 +30,9 @@ mcpq-plugins/*.jar
 # Config
 config.local.yaml
 
+# Node.js
+node_modules/
+
 # Java / Gradle build artifacts
 bot-plugin/target/
 bot-plugin/.gradle/
