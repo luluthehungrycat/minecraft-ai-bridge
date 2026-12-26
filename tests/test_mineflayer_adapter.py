@@ -19,7 +19,7 @@ from minecraft_ai_bridge.runtime.action_service import (
     ActionService,
     classify_action,
 )
-from minecraft_ai_bridge.runtime.contracts import MovementMode, SupportLevel
+from minecraft_ai_bridge.runtime.contracts import CraftingMode, MovementMode, SupportLevel
 from minecraft_ai_bridge.runtime.mineflayer_adapter import (
     MineflayerWorldAdapter,
     default_sidecar_command,
@@ -79,10 +79,11 @@ async def test_profile_is_physical_and_offers_no_command_path(tmp_path):
     assert isinstance(world, WorldAdapter)
     assert not isinstance(world, McpqCommandAdapter)
     assert profile.movement is MovementMode.PHYSICAL
+    assert profile.crafting is CraftingMode.VANILLA
     assert not profile.world_edit
     assert set(profile.actions) == {*handler_table("mineflayer"), ActionType.STOP}
     assert profile.actions[ActionType.BREAK_BLOCK] is SupportLevel.PHYSICAL
-    for absent in (ActionType.TELEPORT, ActionType.MOVE_TO, ActionType.CRAFT_ITEM):
+    for absent in (ActionType.TELEPORT, ActionType.MOVE_TO, ActionType.DROP_ITEM):
         assert absent not in profile.actions
 
 
@@ -375,3 +376,46 @@ def test_a_missing_sidecar_is_a_clear_error(tmp_path):
 def test_usernames_are_validated():
     with pytest.raises(ValueError, match="username"):
         MineflayerWorldAdapter(["x"], host="h", port=1, username="a b", version="26.1")
+
+
+# ── Survival loop: find, equip, craft ───────────────────────────────
+
+
+async def test_scan_finds_blocks_by_family_and_dropped_items(sidecar):
+    service = ActionService(sidecar.world)
+    found = await service.execute(ActionType.SCAN, {"block_type": "minecraft:log", "radius": 999})
+    assert found.data["blocks"] == [{"type": "oak_log", "position": [3, 64, 0]}]
+    assert sidecar.received("find_blocks")[-1]["params"]["radius"] == 48
+
+    unknown = await service.execute(ActionType.SCAN, {"block_type": "unobtainium"})
+    assert unknown.data["failure"] == "UNKNOWN_BLOCK"
+    assert "nearby" in (await service.execute(ActionType.SCAN, {})).data
+
+    drops = (await service.execute(ActionType.SCAN_ENTITIES, {})).data["items"]
+    assert drops == [{"item": "oak_log", "count": 2, "position": [4, 64, 0]}]
+
+
+async def test_breaking_a_block_says_what_is_left_to_pick_up(sidecar):
+    broken = await ActionService(sidecar.world).execute(
+        ActionType.BREAK_BLOCK, {"x": 3, "y": 64, "z": 0}
+    )
+    assert broken.data["drops"] == [{"item": "oak_log", "position": [3.5, 64.0, 0.25]}]
+    assert "Picked up 1 oak_sapling" in broken.message
+    assert "Not picked up yet: oak_log at (3.5, 64.0, 0.2)" in broken.message
+
+
+async def test_craft_and_equip_validate_before_reaching_the_game(sidecar):
+    service = ActionService(sidecar.world)
+    for action, params in (
+        (ActionType.CRAFT_ITEM, {}),
+        (ActionType.CRAFT_ITEM, {"item_type": "stick", "amount": 0}),
+        (ActionType.CRAFT_ITEM, {"item_type": "stick 64"}),
+        (ActionType.EQUIP_ITEM, {"slot": 0}),
+    ):
+        assert not (await service.execute(action, params)).success, params
+    assert not sidecar.received("craft", "equip")
+
+    crafted = await service.execute(ActionType.CRAFT_ITEM, {"item_type": "stick", "amount": 4})
+    assert crafted.success and (crafted.data["item"], crafted.data["count"]) == ("stick", 4)
+    held = await service.execute(ActionType.EQUIP_ITEM, {"item_type": "minecraft:oak_planks"})
+    assert held.success and held.data["item"] == "oak_planks"

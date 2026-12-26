@@ -387,6 +387,10 @@ class MineflayerWorldAdapter:
         reply = await self._read("entities", {"radius": radius})
         return None if reply is None else reply["entities"]
 
+    async def find_blocks(self, block: str, radius: int, count: int) -> dict[str, Any] | None:
+        """Return the nearest visible-sided blocks of a type or family, None while disconnected."""
+        return await self._read("find_blocks", {"block": block, "radius": radius, "count": count})
+
     async def _read(
         self, method: str, params: Mapping[str, Any] | None = None
     ) -> dict[str, Any] | None:
@@ -410,7 +414,7 @@ class MineflayerWorldAdapter:
         return Capabilities(
             backend=BackendKind.MINEFLAYER,
             movement=MovementMode.PHYSICAL,
-            crafting=CraftingMode.UNSUPPORTED,
+            crafting=CraftingMode.VANILLA,
             world_edit=False,
             max_interaction_distance=4.5,
             supported_versions=[self._version],

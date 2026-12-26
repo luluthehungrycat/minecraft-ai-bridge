@@ -147,8 +147,15 @@ def build_mcp_server(controller: ControllerService, *, stdio_token: str | None =
             "check_* and list_players take {}. Read capabilities first; MCPQ edits and crafting "
             "are privileged simulations, not survival inventory consumption. When capabilities "
             "report backend mineflayer, the bot plays as a survival player: walk_to also climbs "
-            "and descends, place_block uses an item from the inventory, break_block takes time "
-            "and needs a visible block, and actions missing from capabilities are refused."
+            "and descends, and walks up to a solid block (such as a log) when given its x,y,z, "
+            "place_block uses an item from the inventory (omit x,y,z for the nearest free spot), "
+            "break_block takes time "
+            "and needs a visible block, craft_item uses carried ingredients (and a crafting_table "
+            "in reach for 3x3 recipes), equip_item takes {item_type}, scan with "
+            "{block_type,radius} returns the coordinates of the nearest such blocks "
+            "('log' finds every log), scan_entities lists dropped items (walk onto one to pick it "
+            "up), "
+            "and actions missing from capabilities are refused."
         ),
     )
     async def submit_action(

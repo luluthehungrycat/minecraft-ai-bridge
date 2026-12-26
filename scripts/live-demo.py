@@ -9,9 +9,16 @@ minecraft-ai-bridge-mcp for the Steve, and the steve-player Hermes profile.
   defend  a zombie attacks while no LLM is involved; the bridge's own safety
           reflex has to deal with it (Steve has no armour or effects)
 
+One more scene runs only when named, against a bridge started with
+--backend mineflayer:
+
+  pickaxe  Steve (an LLM) starts empty-handed in a real forest, chops a tree,
+           collects the logs and crafts a wooden pickaxe, as a survival player
+
 Verdicts come from block reads and the event journal, not the agent's report.
-Movement is teleport-simulated and placing uses no items, so this shows
-control and planning, not survival play. Watch with a normal 26.2 client.
+The first three scenes use the MCPQ backend: movement is teleport-simulated and
+placing uses no items. In pickaxe the server's own statistics are the evidence.
+Watch with a normal 26.2 client.
 """
 
 from __future__ import annotations
@@ -54,6 +61,28 @@ GOAL = (
     "steps per task. Afterwards walk out through the doorway to (0.5,101,1.5) and announce "
     "in chat that the hut is finished. Do not touch the floor, the perimeter or the logs. "
     "Use only Minecraft tools, and close your controller session when done."
+)
+
+# Server statistics for the pickaxe scene: objective to criterion.
+WOODS = ("oak", "birch")
+STATISTICS = {
+    **{f"mab_mined_{w}": f"minecraft.mined:minecraft.{w}_log" for w in WOODS},
+    **{f"mab_got_{w}": f"minecraft.picked_up:minecraft.{w}_log" for w in WOODS},
+    "mab_table": "minecraft.crafted:minecraft.crafting_table",
+    "mab_placed": "minecraft.used:minecraft.crafting_table",
+    "mab_pick": "minecraft.crafted:minecraft.wooden_pickaxe",
+    "mab_walked": "minecraft.custom:minecraft.walk_one_cm",
+    "mab_sprinted": "minecraft.custom:minecraft.sprint_one_cm",
+    "mab_deaths": "deathCount",
+}
+PICKAXE_GOAL = (
+    "Live demo {prefix}; use that prefix for every request ID. You are a survival player in a "
+    "natural forest with empty hands. Say hello in chat, then make yourself a wooden pickaxe "
+    "from scratch: find a tree, walk to it, chop at least 3 logs, pick them up, craft what you "
+    "need, place your crafting table, craft the pickaxe and hold it. If a tree is awkward, break "
+    "the leaves in the way or use another tree; keep going until you hold the pickaxe. "
+    "Announce in chat when you "
+    "have it. Use only Minecraft tools, and close your controller session when done."
 )
 
 
@@ -132,7 +161,8 @@ async def setup(world: Any, args: argparse.Namespace) -> dict[str, Any]:
     return {"problems": report["problems"]}
 
 
-async def build(world: Any, args: argparse.Namespace) -> dict[str, Any]:
+async def run_agent(args: argparse.Namespace, scene: str, goal: str) -> dict[str, Any]:
+    """Give the profile's LLM a goal and wait for it; problems are about the run only."""
     # A Hermes gateway that found the bridge down parks the connection, and the
     # agent then has no Minecraft tools. This reload affects this profile only.
     reload = await asyncio.create_subprocess_exec(
@@ -151,8 +181,8 @@ async def build(world: Any, args: argparse.Namespace) -> dict[str, Any]:
     prefix = f"demo-{uuid4().hex[:8]}"
     started = time.monotonic()
     with (
-        (args.output / "build.jsonl").open("wb") as out,
-        (args.output / "build.stderr").open("wb") as err,
+        (args.output / f"{scene}.jsonl").open("wb") as out,
+        (args.output / f"{scene}.stderr").open("wb") as err,
     ):
         process = await asyncio.create_subprocess_exec(
             args.profile,
@@ -164,7 +194,7 @@ async def build(world: Any, args: argparse.Namespace) -> dict[str, Any]:
             "--max-turns",
             "45",
             "-q",
-            GOAL.format(prefix=prefix),
+            goal.format(prefix=prefix),
             stdout=out,
             stderr=err,
         )
@@ -174,12 +204,84 @@ async def build(world: Any, args: argparse.Namespace) -> dict[str, Any]:
             process.kill()
             await process.wait()
             code = 124
-    problems = await check_hut(world)
+    problems = []
     if code == 124:
         problems.append("agent timed out; its session or task may still be running")
     elif code:
         problems.append(f"agent exited with {code}")
     return {"seconds": round(time.monotonic() - started, 1), "problems": problems}
+
+
+async def build(world: Any, args: argparse.Namespace) -> dict[str, Any]:
+    result = await run_agent(args, "build", GOAL)
+    return {**result, "problems": result["problems"] + await check_hut(world)}
+
+
+def grade_pickaxe(statistics: dict[str, int], inventory: str) -> list[str]:
+    """Problems with the pickaxe scene, judged from the server's own counters."""
+    mined = sum(statistics[f"mab_mined_{wood}"] for wood in WOODS)
+    collected = sum(statistics[f"mab_got_{wood}"] for wood in WOODS)
+    travelled = statistics["mab_walked"] + statistics["mab_sprinted"]
+    checks = {
+        f"mined {mined} logs, expected at least 3": mined >= 3,
+        f"picked up {collected} logs, expected at least 3": collected >= 3,
+        "crafted no crafting table": statistics["mab_table"] >= 1,
+        "placed no crafting table": statistics["mab_placed"] >= 1,
+        "crafted no wooden pickaxe": statistics["mab_pick"] >= 1,
+        f"covered {travelled} cm on foot, expected at least 100": travelled >= 100,
+        "Steve died": statistics["mab_deaths"] == 0,
+        "no wooden pickaxe in the inventory": '"minecraft:wooden_pickaxe"' in inventory,
+    }
+    return [problem for problem, passed in checks.items() if not passed]
+
+
+async def pickaxe(world: Any, args: argparse.Namespace) -> dict[str, Any]:
+    name = args.game_player
+    run = world.run_command_blocking
+    x, z = args.forest
+    if "No entity" in await run(f"data get entity {name} Pos"):
+        return {"problems": [f"{name} is not online: start the bridge with --backend mineflayer"]}
+    await run("difficulty peaceful")
+    await run("time set day")
+    await run("weather clear")
+    await run(f"gamemode survival {name}")
+    await run(f"forceload add {x} {z}")
+    try:
+        await asyncio.sleep(3)
+        await run(
+            f"execute positioned {x} 0 {z} positioned over motion_blocking_no_leaves "
+            f"run tp {name} ~ ~ ~"
+        )
+    finally:
+        await run(f"forceload remove {x} {z}")
+    await asyncio.sleep(3)  # the client loads the forest
+    await run(f"clear {name}")
+    for objective, criterion in STATISTICS.items():
+        await run(f"scoreboard objectives remove {objective}")
+        await run(f"scoreboard objectives add {objective} {criterion}")
+        await run(f"scoreboard players set {name} {objective} 0")
+    before = await run(f"data get entity {name} Inventory")
+    if not before.rstrip().endswith("[]"):
+        return {"problems": [f"Steve does not start empty-handed: {before!r}"]}
+    try:
+        result = await run_agent(args, "pickaxe", PICKAXE_GOAL)
+        inventory = await run(f"data get entity {name} Inventory")
+        held = await run(f"data get entity {name} SelectedItem.id")
+        statistics = {}
+        for objective in STATISTICS:
+            reply = await run(f"scoreboard players get {name} {objective}")
+            match = re.search(r" has (-?\d+) ", reply)
+            statistics[objective] = int(match[1]) if match else 0
+    finally:
+        for objective in STATISTICS:
+            await run(f"scoreboard objectives remove {objective}")
+    return {
+        **result,
+        "statistics": statistics,
+        "inventory": inventory,
+        "held": held,
+        "problems": result["problems"] + grade_pickaxe(statistics, inventory),
+    }
 
 
 async def defend(world: Any, args: argparse.Namespace) -> dict[str, Any]:
@@ -221,6 +323,9 @@ async def defend(world: Any, args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+SCENE_RUNNERS = {"setup": setup, "build": build, "defend": defend, "pickaxe": pickaxe}
+
+
 async def run(args: argparse.Namespace) -> int:
     from minecraft_ai_bridge.minecraft.mc_api import McpqClient
 
@@ -230,7 +335,7 @@ async def run(args: argparse.Namespace) -> int:
     failed = False
     try:
         for name in args.scenes:
-            result = await {"setup": setup, "build": build, "defend": defend}[name](world, args)
+            result = await SCENE_RUNNERS[name](world, args)
             report = {"scene": name, "verdict": "FAIL" if result["problems"] else "PASS", **result}
             (args.output / f"{name}.json").write_text(json.dumps(report, indent=2))
             print(json.dumps(report, indent=2), flush=True)
@@ -249,13 +354,23 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=1789)
     parser.add_argument("--player", default="SmokeSteve")
+    parser.add_argument("--game-player", default="Steve", help="Mineflayer username (pickaxe)")
+    parser.add_argument(
+        "--forest",
+        type=int,
+        nargs=2,
+        metavar=("X", "Z"),
+        help="where the pickaxe scene starts; pick a spot whose trees are untouched",
+    )
     parser.add_argument("--profile", default="steve-player")
     parser.add_argument("--build-timeout", type=float, default=600)
     parser.add_argument("--defend-timeout", type=float, default=45)
     parser.add_argument("scenes", nargs="*", metavar="scene", help=f"default: {' '.join(SCENES)}")
     args = parser.parse_args()
     args.scenes = args.scenes or list(SCENES)
-    if unknown := set(args.scenes) - set(SCENES):
+    if "pickaxe" in args.scenes and args.forest is None:
+        parser.error("the pickaxe scene needs --forest X Z")
+    if unknown := set(args.scenes) - set(SCENE_RUNNERS):
         parser.error(f"unknown scene: {', '.join(sorted(unknown))}")
     sys.exit(asyncio.run(run(args)))
 
